@@ -382,6 +382,9 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                     <div class="flex flex-wrap items-center gap-3 w-full sm:w-auto">
                         <select id="eleve-filter-classe" onchange="filterElevesByClasse()" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold shadow-sm focus:ring-2 focus:ring-emerald-500">
                         </select>
+                        <button onclick="sslColAdd('eleves')" class="bg-sky-600 hover:bg-sky-700 text-white px-3 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-table-columns"></i> Insérer une colonne
+                        </button>
                         <button onclick="imprimerBaseEleves()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
                             <i class="fa-solid fa-print"></i> Imprimer / PDF
                         </button>
@@ -431,6 +434,9 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                         <p class="text-sm text-slate-500">Registre du corps professoral, impression et export PDF.</p>
                     </div>
                     <div class="flex items-center gap-3">
+                        <button onclick="sslColAdd('enseignants')" class="bg-sky-600 hover:bg-sky-700 text-white px-3 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-table-columns"></i> Insérer une colonne
+                        </button>
                         <button onclick="imprimerBaseEnseignants()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
                             <i class="fa-solid fa-print"></i> Imprimer / PDF
                         </button>
@@ -2414,7 +2420,7 @@ const fdate=d=>d?String(d).split('-').reverse().join('/'):'';
 const opts=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
 function initExt(){
   const s=appState;
-  s.fin=Object.assign({nbMois:11,debut:'2026-10',tarifs:{},types:{},paiements:[],rubriques:[],depenses:[],lieu:'',dateLimite:'',heureLimite:'8h',moisRappel:0,inclMois:true},s.fin||{});
+  s.fin=Object.assign({nbMois:11,debut:'2026-10',tarifs:{},types:{},natures:{},paiements:[],rubriques:[],depenses:[],lieu:'',dateLimite:'',heureLimite:'8h',moisRappel:0,inclMois:true},s.fin||{});
   s.essais=s.essais||{};
   ['ecole','codec'].forEach(m=>{s.essais[m]=s.essais[m]||{list:[],cur:null}});
 }
@@ -2451,13 +2457,16 @@ function renderHome(){
 }
 /* ---------- FINANCE : calculs ---------- */
 const finMois=()=>{const f=appState.fin,[y,m]=f.debut.split('-').map(Number);return Array.from({length:f.nbMois},(_,i)=>MOIS_FR[new Date(y,m-1+i,1).getMonth()])};
-const tarif=(c,t)=>{const x=((appState.fin.tarifs[c]||{})[t])||{};return{insc:+x.insc||0,mens:+x.mens||0}};
+const tarif=(c,t)=>{const x=((appState.fin.tarifs[c]||{})[t])||{};return{insc:+x.insc||0,reinsc:+x.reinsc||0,mens:+x.mens||0}};
+const natEl=id=>(appState.fin.natures||{})[id]||'INSCRIPTION';
+const inscAmt=(t,id,n)=>(n||natEl(id))==='REINSCRIPTION'?t.reinsc:t.insc;
+const natLib=n=>n==='REINSCRIPTION'?'Réinscription':'Inscription';
 const typeEl=id=>appState.fin.types[id]||'NORMAL';
 const paid=(id,kind,idx)=>appState.fin.paiements.filter(p=>p.e===id&&p.kind===kind&&(idx===undefined||p.idx===idx)).reduce((a,p)=>a+p.montant,0);
 const rubName=idx=>{const r=appState.fin.rubriques.find(x=>x.id===String(idx).split(':')[0]);return r?r.nom:'Rubrique'};
 function finDue(e,k){
   const f=appState.fin,t=tarif(e.classe,typeEl(e.id));let prev=0,rub=0;
-  const ri=Math.max(0,t.insc-paid(e.id,'insc'));
+  const ri=Math.max(0,inscAmt(t,e.id)-paid(e.id,'insc'));
   for(let m=0;m<k;m++)prev+=Math.max(0,t.mens-paid(e.id,'mens',m));
   const cur=f.inclMois?Math.max(0,t.mens-paid(e.id,'mens',k)):0;
   f.rubriques.forEach(r=>{if(r.freq==='mensuel'){for(let m=0;m<=k;m++)rub+=Math.max(0,r.montant-paid(e.id,'rub',r.id+':'+m))}else rub+=Math.max(0,r.montant-paid(e.id,'rub',r.id))});
@@ -2481,12 +2490,12 @@ function finParam(){
   <div><label class="lb">Début de l'année (mois)</label><input class="inp" type="month" value="${f.debut}" onchange="appState.fin.debut=this.value||'2026-10';fsave()"></div>
   <div><label class="lb">« Fait à » (sur les reçus)</label><input class="inp" value="${esc(f.lieu)}" onchange="appState.fin.lieu=this.value;fsave()"></div>
   <div><label class="lb">Délai de paiement (rappels)</label><div class="flex gap-1"><input class="inp" type="date" value="${f.dateLimite}" onchange="appState.fin.dateLimite=this.value;fsave()"><input class="inp !w-20" value="${esc(f.heureLimite)}" onchange="appState.fin.heureLimite=this.value;fsave()"></div></div></div>
-  <div><h4 class="font-semibold text-sm mb-1">Montants par classe et par type d'élève (FCFA)</h4><div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Classe</th>${TYPES_EL.map(t=>`<th>${t}<br><span class="font-normal text-[10px]">2 cases : Inscription / Mensualité</span></th>`).join('')}</tr></thead><tbody>${cl.map(c=>`<tr><td class="font-bold">${c}</td>${TYPES_EL.map(t=>{const x=tarif(c,t);return `<td><div style="min-width:125px"><label style="display:block;font-size:10px;font-weight:700;color:#475569">Inscription</label><input class="inp" type="number" min="0" value="${x.insc}" onchange="finTarif('${c}','${t}','insc',this.value)"><label style="display:block;font-size:10px;font-weight:700;color:#475569;margin-top:4px">Mensualité</label><input class="inp" type="number" min="0" value="${x.mens}" onchange="finTarif('${c}','${t}','mens',this.value)"></div></td>`}).join('')}</tr>`).join('')}</tbody></table></div></div>
+  <div><h4 class="font-semibold text-sm mb-1">Montants par classe et par type d'élève (FCFA)</h4><div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Classe</th>${TYPES_EL.map(t=>`<th>${t}<br><span class="font-normal text-[10px]">3 cases : Inscription / Réinscription / Mensualité</span></th>`).join('')}</tr></thead><tbody>${cl.map(c=>`<tr><td class="font-bold">${c}</td>${TYPES_EL.map(t=>{const x=tarif(c,t);return `<td><div style="min-width:125px"><label style="display:block;font-size:10px;font-weight:700;color:#475569">Inscription (1ère fois)</label><input class="inp" type="number" min="0" value="${x.insc}" onchange="finTarif('${c}','${t}','insc',this.value)"><label style="display:block;font-size:10px;font-weight:700;color:#475569;margin-top:4px">Réinscription</label><input class="inp" type="number" min="0" value="${x.reinsc}" onchange="finTarif('${c}','${t}','reinsc',this.value)"><label style="display:block;font-size:10px;font-weight:700;color:#475569;margin-top:4px">Mensualité</label><input class="inp" type="number" min="0" value="${x.mens}" onchange="finTarif('${c}','${t}','mens',this.value)"></div></td>`}).join('')}</tr>`).join('')}</tbody></table></div></div>
   <div><h4 class="font-semibold text-sm mb-1">Autres rubriques (jusqu'à 10) : blouson, fournitures…</h4><div id="fin-rub"></div><button class="btn g mt-2" onclick="finAddRub()"><i class="fa-solid fa-plus"></i>Ajouter une rubrique</button></div>
   <div class="flex justify-end border-t pt-3"><button class="btn p" onclick="finParamSave()"><i class="fa-solid fa-floppy-disk"></i>Enregistrer le paramétrage (inscriptions et mensualités)</button></div></div>`;
   finRubList();
 }
-function finParamSave(){document.querySelectorAll('#fin-body input,#fin-body select').forEach(el=>el.dispatchEvent(new Event('change')));fsave();alert("Paramétrage des montants d'inscription et de mensualités enregistré.")}
+function finParamSave(){document.querySelectorAll('#fin-body input,#fin-body select').forEach(el=>el.dispatchEvent(new Event('change')));fsave();alert("Paramétrage des montants d'inscription, de réinscription et de mensualités enregistré.")}
 function finTarif(c,t,k,v){const f=appState.fin;f.tarifs[c]=f.tarifs[c]||{};f.tarifs[c][t]=f.tarifs[c][t]||{insc:0,mens:0};f.tarifs[c][t][k]=+v||0;fsave()}
 function finRubList(){
   E('fin-rub').innerHTML=appState.fin.rubriques.map((r,i)=>`<div class="grid grid-cols-12 gap-2 mb-1"><input class="inp col-span-5" value="${esc(r.nom)}" onchange="appState.fin.rubriques[${i}].nom=this.value.toUpperCase();fsave()"><input class="inp col-span-3" type="number" min="0" value="${r.montant}" onchange="appState.fin.rubriques[${i}].montant=+this.value||0;fsave()"><select class="inp col-span-3" onchange="appState.fin.rubriques[${i}].freq=this.value;fsave()"><option value="unique" ${r.freq==='unique'?'selected':''}>D'un seul coup</option><option value="mensuel" ${r.freq==='mensuel'?'selected':''}>Mensuel</option></select><button class="btn r col-span-1 justify-center" onclick="finDelRub(${i})">✕</button></div>`).join('')||'<p class="text-xs text-slate-500">Aucune rubrique.</p>';
@@ -2496,10 +2505,10 @@ function finDelRub(i){if(confirm('Supprimer cette rubrique ?')){appState.fin.rub
 /* ---------- FINANCE : formulaires inscription / mensualité ---------- */
 function finForm(kind){
   const p=kind==='insc'?'fi':'fm',cl=appState.params.classesList,f=appState.fin;
-  E('fin-body').innerHTML=`<div class="card space-y-3"><h3 class="font-bold">${kind==='insc'?'Inscription':'Paiement des mensualités'}</h3>
+  E('fin-body').innerHTML=`<div class="card space-y-3"><h3 class="font-bold">${kind==='insc'?'Inscription / Réinscription':'Paiement des mensualités'}</h3>
   <div class="grid sm:grid-cols-3 gap-3"><div><label class="lb">Classe</label><select id="${p}-classe" class="inp" onchange="finFillEl('${p}')">${opts(cl)}</select></div>
   <div class="sm:col-span-2"><label class="lb">Élève (base de données)</label><select id="${p}-eleve" class="inp" onchange="finPrefill('${p}')"></select></div>
-  ${kind==='insc'?`<div><label class="lb">Type d'élève</label><select id="fi-type" class="inp" onchange="finPrefill('fi')">${opts(TYPES_EL)}</select></div>`:`<div><label class="lb">Mois payé</label><select id="fm-mois" class="inp" onchange="finPrefill('fm')">${finMois().map((m,i)=>`<option value="${i}">${m}</option>`).join('')}</select></div>`}
+  ${kind==='insc'?`<div><label class="lb">Nature</label><select id="fi-nature" class="inp" onchange="finPrefill('fi')"><option value="INSCRIPTION">INSCRIPTION (1ère inscription)</option><option value="REINSCRIPTION">RÉINSCRIPTION</option></select></div><div><label class="lb">Type d'élève</label><select id="fi-type" class="inp" onchange="finPrefill('fi')">${opts(TYPES_EL)}</select></div>`:`<div><label class="lb">Mois payé</label><select id="fm-mois" class="inp" onchange="finPrefill('fm')">${finMois().map((m,i)=>`<option value="${i}">${m}</option>`).join('')}</select></div>`}
   <div><label class="lb">${kind==='insc'?'Montant reçu':'Montant versé (mensualité)'}</label><input id="${p}-montant" type="number" min="0" class="inp"></div>
   <div><label class="lb">Mode de paiement</label><select id="${p}-mode" class="inp">${opts(MODES)}</select></div>
   <div><label class="lb">Date</label><input id="${p}-date" type="date" class="inp" value="${today()}"></div></div>
@@ -2512,7 +2521,7 @@ function finForm(kind){
 function finFillEl(p){const c=E(p+'-classe').value;E(p+'-eleve').innerHTML=elevesDe(c).map(e=>`<option value="${e.id}">${esc(e.nom)} ${esc(e.prenom)} — ${esc(e.matricule)}</option>`).join('')||'<option value="">(aucun élève)</option>';finPrefill(p)}
 function finPrefill(p){
   const id=E(p+'-eleve').value,e=appState.eleves.find(x=>x.id===id);if(!e)return;
-  if(p==='fi'){const t=E('fi-type');if(!t.dataset.u||t.dataset.e!==id){t.value=typeEl(id);t.dataset.u=1;t.dataset.e=id}const tr=tarif(e.classe,t.value),rest=Math.max(0,tr.insc-paid(id,'insc'));E('fi-montant').value=rest;E('fi-info').innerHTML=`Inscription : <b>${money(tr.insc)}</b> — déjà versé : ${money(paid(id,'insc'))} — reste : <b>${money(rest)}</b>`}
+  if(p==='fi'){const t=E('fi-type');if(!t.dataset.u||t.dataset.e!==id){t.value=typeEl(id);E('fi-nature').value=natEl(id);t.dataset.u=1;t.dataset.e=id}const nt=E('fi-nature').value,tr=tarif(e.classe,t.value),am=inscAmt(tr,id,nt),rest=Math.max(0,am-paid(id,'insc'));E('fi-montant').value=rest;E('fi-info').innerHTML=`${natLib(nt)} : <b>${money(am)}</b> — déjà versé : ${money(paid(id,'insc'))} — reste : <b>${money(rest)}</b>`}
   else{const k=+E('fm-mois').value,tr=tarif(e.classe,typeEl(id)),rest=Math.max(0,tr.mens-paid(id,'mens',k));E('fm-montant').value=rest;
     appState.fin.rubriques.forEach(r=>{const el=E('fm-rub-'+r.id);if(el)el.value=Math.max(0,r.montant-paid(id,'rub',r.freq==='mensuel'?r.id+':'+k:r.id))});
     E('fm-info').innerHTML=`Type : <b>${typeEl(id)}</b> — mensualité : <b>${money(tr.mens)}</b> — déjà versé pour ce mois : ${money(paid(id,'mens',k))} — reste : <b>${money(rest)}</b>`}
@@ -2520,8 +2529,8 @@ function finPrefill(p){
 const newG=()=>'G'+Date.now()+Math.floor(Math.random()*99);
 function finSaveInsc(){
   const id=E('fi-eleve').value,m=+E('fi-montant').value;if(!id)return alert('Choisissez un élève.');if(!(m>0))return alert('Montant invalide.');
-  const f=appState.fin,g=newG();f.types[id]=E('fi-type').value;
-  f.paiements.push({id:g+'a',g,e:id,kind:'insc',idx:0,montant:m,mode:E('fi-mode').value,date:E('fi-date').value||today()});
+  const f=appState.fin,g=newG();f.types[id]=E('fi-type').value;f.natures=f.natures||{};f.natures[id]=E('fi-nature').value;
+  f.paiements.push({id:g+'a',g,e:id,kind:'insc',nat:E('fi-nature').value,idx:0,montant:m,mode:E('fi-mode').value,date:E('fi-date').value||today()});
   fsave();E('fi-recu').innerHTML=recuWrap(g);finHist('insc');finPrefill('fi');
 }
 function finSaveMens(){
@@ -2536,7 +2545,7 @@ function finSaveMens(){
 function finHist(kind){
   const f=appState.fin,gs=[...new Set(f.paiements.filter(p=>kind==='insc'?p.kind==='insc':p.kind!=='insc').map(p=>p.g))].slice(-30).reverse();
   const el=E((kind==='insc'?'fi':'fm')+'-hist');
-  el.innerHTML=`<table class="tbl"><thead><tr><th>Date</th><th>Élève</th><th>Classe</th><th>Détail</th><th>Total</th><th>Mode</th><th></th></tr></thead><tbody>${gs.map(g=>{const ps=f.paiements.filter(p=>p.g===g),e=appState.eleves.find(x=>x.id===ps[0].e);return `<tr><td>${fdate(ps[0].date)}</td><td>${e?esc(e.prenom+' '+e.nom):'(supprimé)'}</td><td>${e?e.classe:''}</td><td>${ps.map(p=>p.kind==='mens'?'Mensualité '+(finMois()[p.idx]||''):p.kind==='insc'?'Inscription':esc(rubName(p.idx))).join(', ')}</td><td>${money(ps.reduce((a,p)=>a+p.montant,0))}</td><td>${esc(ps[0].mode)}</td><td class="whitespace-nowrap"><button class="btn" onclick="E('${kind==='insc'?'fi':'fm'}-recu').innerHTML=recuWrap('${g}')">Reçu</button> <button class="btn r" onclick="finDelG('${g}','${kind}')">✕</button></td></tr>`}).join('')||'<tr><td colspan="7" class="text-slate-400">Aucun encaissement.</td></tr>'}</tbody></table>`;
+  el.innerHTML=`<table class="tbl"><thead><tr><th>Date</th><th>Élève</th><th>Classe</th><th>Détail</th><th>Total</th><th>Mode</th><th></th></tr></thead><tbody>${gs.map(g=>{const ps=f.paiements.filter(p=>p.g===g),e=appState.eleves.find(x=>x.id===ps[0].e);return `<tr><td>${fdate(ps[0].date)}</td><td>${e?esc(e.prenom+' '+e.nom):'(supprimé)'}</td><td>${e?e.classe:''}</td><td>${ps.map(p=>p.kind==='mens'?'Mensualité '+(finMois()[p.idx]||''):p.kind==='insc'?natLib(p.nat):esc(rubName(p.idx))).join(', ')}</td><td>${money(ps.reduce((a,p)=>a+p.montant,0))}</td><td>${esc(ps[0].mode)}</td><td class="whitespace-nowrap"><button class="btn" onclick="E('${kind==='insc'?'fi':'fm'}-recu').innerHTML=recuWrap('${g}')">Reçu</button> <button class="btn r" onclick="finDelG('${g}','${kind}')">✕</button></td></tr>`}).join('')||'<tr><td colspan="7" class="text-slate-400">Aucun encaissement.</td></tr>'}</tbody></table>`;
 }
 function finDelG(g,kind){if(!confirm('Supprimer cet encaissement ?'))return;appState.fin.paiements=appState.fin.paiements.filter(p=>p.g!==g);fsave();finHist(kind);if(E('fi-eleve')&&kind==='insc')finPrefill('fi');if(E('fm-eleve')&&kind==='mens')finPrefill('fm')}
 /* ---------- FINANCE : reçus ---------- */
@@ -2548,12 +2557,13 @@ function finRecu(g){
   const t=tarif(e.classe,typeEl(e.id)),p0=ps[0],lieu=f.lieu?esc(f.lieu):'……………',B='font-weight:700;font-size:12px;';
   const L=(a,b)=>`<tr><td style="${B}padding:1px 6px;width:34%">${a}</td><td style="${B}padding:1px 6px">${b}</td></tr>`;
   if(p0.kind==='insc'){
-    const mt=ps.reduce((a,p)=>a+p.montant,0),rest=Math.max(0,t.insc-paid(e.id,'insc'));
-    return docHeader("ATTESTATION D'INSCRIPTION")+`<p style="${B}margin:6px 0">LE DIRECTEUR : ${esc(P.nomEcole)} certifie que ce qui suit</p><table style="width:100%;margin:8px 0">${L('Numéro de Matricule',esc(e.matricule))}${L('PRENOMS',esc(e.prenom))}${L('NOM',esc(e.nom))}${L('Né(e) le :',fdate(e.dob))}${L('EN CLASSE',esc(e.classe))}${L('Montant reçu',money(mt)+' &nbsp;&nbsp;&nbsp; Reliquat : '+money(rest))}${L("Date d'inscription",fdate(p0.date))}${L("Type d'élève",typeEl(e.id)+' &nbsp;&nbsp;&nbsp; Mode de paiement : '+esc(p0.mode))}</table><p style="${B}margin:14px 0">Est régulièrement inscrit(e) dans mon établissement pour l'année scolaire : ${esc(P.anneeScolaire)}</p><p style="${B}">En foi de quoi, la présente attestation lui est délivrée pour valoir ce que de droit</p><p style="${B}margin-top:10px">Fait à : ${lieu} &nbsp;&nbsp; le : ${fdate(p0.date)}</p><p style="${B}text-align:right"><u>Signature et cachet de l'établissement</u></p>${docFoot('LE DIRECTEUR','',true)}`;
+    const mt=ps.reduce((a,p)=>a+p.montant,0),rest=Math.max(0,inscAmt(t,e.id)-paid(e.id,'insc'));
+    const RE=(p0.nat||natEl(e.id))==='REINSCRIPTION';
+    return docHeader(RE?"ATTESTATION DE RÉINSCRIPTION":"ATTESTATION D'INSCRIPTION")+`<p style="${B}margin:6px 0">LE DIRECTEUR : ${esc(P.nomEcole)} certifie que ce qui suit</p><table style="width:100%;margin:8px 0">${L('Numéro de Matricule',esc(e.matricule))}${L('PRENOMS',esc(e.prenom))}${L('NOM',esc(e.nom))}${L('Né(e) le :',fdate(e.dob))}${L('EN CLASSE',esc(e.classe))}${L('Montant reçu',money(mt)+' &nbsp;&nbsp;&nbsp; Reliquat : '+money(rest))}${L(RE?"Date de réinscription":"Date d'inscription",fdate(p0.date))}${L("Type d'élève",typeEl(e.id)+' &nbsp;&nbsp;&nbsp; Mode de paiement : '+esc(p0.mode))}</table><p style="${B}margin:14px 0">Est régulièrement ${RE?'réinscrit(e)':'inscrit(e)'} dans mon établissement pour l'année scolaire : ${esc(P.anneeScolaire)}</p><p style="${B}">En foi de quoi, la présente attestation lui est délivrée pour valoir ce que de droit</p><p style="${B}margin-top:10px">Fait à : ${lieu} &nbsp;&nbsp; le : ${fdate(p0.date)}</p><p style="${B}text-align:right"><u>Signature et cachet de l'établissement</u></p>${docFoot('LE DIRECTEUR','',true)}`;
   }
   const mens=ps.find(p=>p.kind==='mens'),k=mens?mens.idx:0,ms=finMois(),rub=ps.filter(p=>p.kind==='rub');
   const cell='border:1px solid #000;padding:2px 3px;font-size:9px;text-align:center;font-weight:700';
-  return docHeader('Reçu de paiement')+`<table style="width:100%"><tr><td style="width:55%;vertical-align:top"><table style="width:100%">${L('MATRICULE',esc(e.matricule))}${L('PRENOMS',esc(e.prenom))}${L('NOM',esc(e.nom))}${L('CLASSE',esc(e.classe))}${L('Tarif',t.mens)}</table></td><td style="vertical-align:top"><table style="width:100%">${L('MOIS',mens?ms[k]:'-')}${L('Montant versé',money(mens?mens.montant:0))}${L('Reliquat Inscription',money(Math.max(0,t.insc-paid(e.id,'insc'))))}${L('Mode de paiement',esc(p0.mode))}${L('Date',fdate(p0.date))}</table></td></tr></table>${rub.length?`<p style="${B}margin:4px 0">Autres rubriques : ${rub.map(r=>esc(rubName(r.idx))+' '+money(r.montant)).join(' ; ')} — Total reçu : ${money(ps.reduce((a,p)=>a+p.montant,0))}</p>`:''}<p style="text-align:center;font-weight:800;margin:6px 0">ETAT DE PAIEMENT MENSUEL</p><table style="width:100%;border-collapse:collapse"><tr><td style="${cell}"></td>${ms.map(m=>`<td style="${cell}">${m}</td>`).join('')}</tr><tr><td style="${cell}">Versé</td>${ms.map((_,i)=>`<td style="${cell}">${money(paid(e.id,'mens',i))}</td>`).join('')}</tr><tr><td style="${cell}">Reliquat</td>${ms.map((_,i)=>`<td style="${cell}">${money(Math.max(0,t.mens-paid(e.id,'mens',i)))}</td>`).join('')}</tr></table><p style="${B}font-size:10px;margin-top:3px">NB : A CONSERVER SANS LIMITATION DE DUREE</p>${docFoot('LE DIRECTEUR','La caisse de paie',true)}`;
+  return docHeader('Reçu de paiement')+`<table style="width:100%"><tr><td style="width:55%;vertical-align:top"><table style="width:100%">${L('MATRICULE',esc(e.matricule))}${L('PRENOMS',esc(e.prenom))}${L('NOM',esc(e.nom))}${L('CLASSE',esc(e.classe))}${L('Tarif',t.mens)}</table></td><td style="vertical-align:top"><table style="width:100%">${L('MOIS',mens?ms[k]:'-')}${L('Montant versé',money(mens?mens.montant:0))}${L('Reliquat Inscription',money(Math.max(0,inscAmt(t,e.id)-paid(e.id,'insc'))))}${L('Mode de paiement',esc(p0.mode))}${L('Date',fdate(p0.date))}</table></td></tr></table>${rub.length?`<p style="${B}margin:4px 0">Autres rubriques : ${rub.map(r=>esc(rubName(r.idx))+' '+money(r.montant)).join(' ; ')} — Total reçu : ${money(ps.reduce((a,p)=>a+p.montant,0))}</p>`:''}<p style="text-align:center;font-weight:800;margin:6px 0">ETAT DE PAIEMENT MENSUEL</p><table style="width:100%;border-collapse:collapse"><tr><td style="${cell}"></td>${ms.map(m=>`<td style="${cell}">${m}</td>`).join('')}</tr><tr><td style="${cell}">Versé</td>${ms.map((_,i)=>`<td style="${cell}">${money(paid(e.id,'mens',i))}</td>`).join('')}</tr><tr><td style="${cell}">Reliquat</td>${ms.map((_,i)=>`<td style="${cell}">${money(Math.max(0,t.mens-paid(e.id,'mens',i)))}</td>`).join('')}</tr></table><p style="${B}font-size:10px;margin-top:3px">NB : A CONSERVER SANS LIMITATION DE DUREE</p>${docFoot('LE DIRECTEUR','La caisse de paie',true)}`;
 }
 /* ---------- FINANCE : rappels ---------- */
 let rapQueue=[];
@@ -2577,7 +2587,7 @@ function finRapList(){
 function finSynth(e,k){
   const f=appState.fin,d=finDue(e,k),ms=finMois(),t=d.t,B='font-weight:700;',C='border:1px solid #000;padding:2px 6px;font-size:11px;';
   const row=(a,b,bold)=>`<tr><td style="${C}${bold?B:''}">${a}</td><td style="${C}text-align:right;white-space:nowrap;${bold?B:''}">${b}</td></tr>`;
-  let rows=row(`Reliquat d'inscription (tarif ${money(t.insc)} − versé ${money(paid(e.id,'insc'))})`,money(d.ri));
+  let rows=row(`Reliquat d'inscription (tarif ${money(inscAmt(t,e.id))} − versé ${money(paid(e.id,'insc'))})`,money(d.ri));
   for(let m=0;m<k;m++){const r=Math.max(0,t.mens-paid(e.id,'mens',m));if(r>0)rows+=row(`Reste de la mensualité de ${ms[m]} (tarif ${money(t.mens)} − versé ${money(paid(e.id,'mens',m))})`,money(r))}
   rows+=row("TOTAL DES ARRIÉRÉS (reliquat d'inscription + reste des mensualités précédentes, y compris celles non versées)",money(d.ri+d.prev),1);
   if(f.inclMois)rows+=row(`Mensualité du mois de ${ms[k]} (tarif ${money(t.mens)} − versé ${money(paid(e.id,'mens',k))})`,money(d.cur));
@@ -2631,7 +2641,7 @@ const sumBy=(rows,fn)=>{const m={};rows.forEach(r=>{const k=fn(r);m[k]=(m[k]||0)
 function finReportHTML(){
   const {rows,dep}=finRows(),cl=appState.params.classesList,tot=rows.reduce((a,r)=>a+r.montant,0);
   const rec=dep.filter(d=>d.type==='recette').reduce((a,d)=>a+d.montant,0),dp=dep.filter(d=>d.type==='depense').reduce((a,d)=>a+d.montant,0);
-  const kinds=sumBy(rows,r=>r.kind==='insc'?'Inscriptions':r.kind==='mens'?'Mensualités':'Rubrique : '+rubName(r.idx));
+  const kinds=sumBy(rows,r=>r.kind==='insc'?(r.nat==='REINSCRIPTION'?'Réinscriptions':'Inscriptions'):r.kind==='mens'?'Mensualités':'Rubrique : '+rubName(r.idx));
   const modes=sumBy(rows,r=>r.mode),days=[...new Set(rows.map(r=>r.date))].sort(),months=sumBy(rows,r=>r.date.slice(0,7));
   const T=(h,b)=>`<table class="tbl" style="margin:8px 0"><thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${b}</tbody></table>`;
   const mapRows=m=>Object.entries(m).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${money(v)}</td></tr>`).join('')||'<tr><td colspan="2">—</td></tr>';
@@ -2715,16 +2725,17 @@ function esNumeros(m){
   e.cands.forEach((k,i)=>k.ord=i);fsave();esView[m]='liste';esRender(m);
 }
 /* liste nominative + import */
+const esOwn=e=>{const n=appState.params.nomEcole;if(!e.ecoles.length)e.ecoles.push(n);return e.ecoles.includes(n)?n:e.ecoles[0]};
 function esListe(m,e){
-  const cap=ESM[m].cap,P=appState.params;
-  E('es-body-'+m).innerHTML=`<div class="card space-y-3 no-print"><h3 class="font-bold">Importer les candidats</h3>
+  const cap=ESM[m].cap,P=appState.params;const own=m==='codec'?esOwn(e):'';
+  E('es-body-'+m).innerHTML=`<div class="card space-y-3 no-print"><h3 class="font-bold">Importer les candidats${m==='ecole'?` <span style="color:#dc2626;font-weight:700;font-size:13px">(Importer d'abord la liste et retourner dans Paramètre pour choisir le type d'anonymat)</span>`:''}</h3>
   ${m==='codec'?`<div><label class="lb">Écoles participantes (20 maximum, renommables)</label><div class="grid sm:grid-cols-4 gap-2" id="es-ecoles"></div><button class="btn mt-1" onclick="esAddEcole()"><i class="fa-solid fa-plus"></i>Ajouter une école</button></div>`:''}
-  <div><label class="lb">${m==='codec'?'1) Depuis la base de mon école — classes à afficher':'Classes concernées'}</label><div class="flex flex-wrap gap-2">${P.classesList.map(c=>`<label class="btn l"><input type="checkbox" class="es-cls" value="${c}" onchange="esImpList()"> ${c}</label>`).join('')}</div></div>
+  <div><label class="lb">${m==='codec'?'1) Depuis la base de mon école — cocher les classes : leurs élèves sont importés directement dans la liste commune':'Classes concernées'}</label><div class="flex flex-wrap gap-2">${P.classesList.map(c=>`<label class="btn l"><input type="checkbox" class="es-cls" value="${c}" onchange="${m==='codec'?'esClsAuto(this)':'esImpList()'}"> ${c}</label>`).join('')}</div></div>
   <div id="es-imp" class="max-h-64 overflow-auto border rounded-lg"></div>
-  <div class="flex flex-wrap gap-2 items-center">${m==='codec'?`<select id="es-target" class="inp !w-auto">${opts(e.ecoles)}</select>`:''}<button class="btn g" onclick="esImport('${m}')"><i class="fa-solid fa-file-import"></i>Importer les élèves cochés</button></div>
-  ${m==='codec'?`<div class="border-t pt-3"><label class="lb">2) Liste nominative d'une autre école : coller depuis Excel (Prénoms ; Nom ; Sexe ; Date de naissance ; Lieu ; Facultatives OUI/NON) ou charger un fichier Excel / Word / CSV</label><textarea id="es-paste" rows="4" class="inp"></textarea><div class="flex flex-wrap gap-2 mt-2"><select id="es-target2" class="inp !w-auto">${opts(e.ecoles)}</select><button class="btn" onclick="esTplXlsx()">⬇ Modèle (Excel)</button><input type="file" accept=".xlsx,.xls,.docx,.csv,.txt,.tsv" class="text-xs" onchange="esFile(this)"><button class="btn g" onclick="esPaste('${m}')"><i class="fa-solid fa-paste"></i>Importer la liste</button></div></div>`:''}</div>
+  <div class="flex flex-wrap gap-2 items-center">${m==='codec'?`<select id="es-target" class="inp !w-auto">${opts([own])}</select>`:''}<button class="btn g" onclick="esImport('${m}')"><i class="fa-solid fa-file-import"></i>Importer les ${m==='codec'?'classes cochées':'élèves cochés'}</button></div>
+  ${m==='codec'?`<div class="border-t pt-3"><label class="lb">2) Liste nominative d'une école à ajouter (la liste des élèves de votre école est refusée ici) : coller depuis Excel (Prénoms ; Nom ; Sexe ; Date de naissance ; Lieu ; Facultatives OUI/NON) ou charger un fichier Excel / Word / CSV</label><textarea id="es-paste" rows="4" class="inp"></textarea><div class="flex flex-wrap gap-2 mt-2"><select id="es-target2" class="inp !w-auto">${e.ecoles.filter(x=>x!==own).length?opts(e.ecoles.filter(x=>x!==own)):'<option value="">— Ajoutez d\'abord une école ci-dessus —</option>'}</select><button class="btn" onclick="esTplXlsx()">⬇ Modèle (Excel)</button><input type="file" accept=".xlsx,.xls,.docx,.csv,.txt,.tsv" class="text-xs" onchange="esFile(this)"><button class="btn g" onclick="esPaste('${m}')"><i class="fa-solid fa-paste"></i>Importer la liste</button></div></div>`:''}</div>
   <div class="card"><div class="flex flex-wrap gap-2 items-center mb-2 no-print"><h3 class="font-bold mr-auto">Liste nominative (${e.cands.length}/${cap})</h3><button class="btn" onclick="esSort(esCur('${m}'));fsave();esRender('${m}')">Trier A–Z</button><button class="btn l" onclick="esFacAll('${m}','OUI')">Facultatives : tous OUI</button><button class="btn l" onclick="esFacAll('${m}','NON')">tous NON</button><button class="btn" onclick="esPrintListe('${m}')"><i class="fa-solid fa-print"></i>Imprimer / PDF</button><button class="btn r" onclick="esClear('${m}')">Vider</button><button class="btn a" onclick="esView['${m}']='saisie';esRender('${m}')">Aller à la saisie de notes →</button></div><div class="overflow-x-auto"><table class="tbl"><thead><tr><th>PRENOMS</th><th>NOM</th><th>${ESM[m].col}</th><th>Date naiss.</th><th>Lieu naiss.</th><th>Sexe</th><th>N° correction</th><th>N° Table</th><th>Épr. facultatives</th><th></th></tr></thead><tbody>${esRowsListe(m,e)}</tbody></table></div></div>`;
-  if(m==='codec')esEcolesUI();
+  if(m==='codec'){esEcolesUI();document.querySelectorAll('.es-cls').forEach(c=>{const Ls=appState.eleves.filter(x=>x.classe===c.value);if(Ls.length&&Ls.every(x=>e.cands.some(k=>k.src===x.id)))c.checked=true})}
   esImpList();
 }
 const esRowsListe=(m,e)=>e.cands.map(k=>`<tr><td>${esc(k.prenom)}</td><td>${esc(k.nom)}</td><td>${esc(k.classe)}</td><td>${fdate(k.dob)}</td><td>${esc(k.pob||'')}</td><td>${k.sexe}</td><td>${esc(k.num||'')}</td><td>${k.table||''}</td><td><select class="inp !py-0.5" onchange="esSetFac('${m}','${k.id}',this.value)"><option ${k.fac!=='OUI'?'selected':''}>NON</option><option ${k.fac==='OUI'?'selected':''}>OUI</option></select></td><td><button class="btn r !py-0.5" onclick="esRm('${m}','${k.id}')">✕</button></td></tr>`).join('')||'<tr><td colspan="10" class="text-slate-400">Aucun candidat.</td></tr>';
@@ -2734,7 +2745,19 @@ function esImpList(){
   E('es-imp').innerHTML=L.length?`<table class="tbl"><thead><tr><th><input type="checkbox" checked onchange="document.querySelectorAll('.es-ck').forEach(c=>{if(!c.disabled)c.checked=this.checked})"></th><th>Élève</th><th>Classe</th><th>Sexe</th></tr></thead><tbody>${L.map(x=>{const d=e.cands.some(k=>k.src===x.id);return `<tr><td><input type="checkbox" class="es-ck" value="${x.id}" ${d?'disabled':'checked'}></td><td>${esc(x.nom+' '+x.prenom)}</td><td>${x.classe}</td><td>${x.sexe}${d?' — déjà importé':''}</td></tr>`}).join('')}</tbody></table>`:'<p class="p-3 text-xs text-slate-400">Cochez une ou plusieurs classes pour afficher les élèves (triés par ordre alphabétique).</p>';
 }
 function esCapOk(m,e,add){if(e.cands.length+add>ESM[m].cap){alert(`Limite de ${ESM[m].cap} candidats dépassée.`);return false}return true}
+function esClsIds(e,cls){return appState.eleves.filter(x=>cls.includes(x.classe)&&!e.cands.some(k=>k.src===x.id)).map(x=>x.id)}
+function esClsAuto(cb){
+  const m='codec',e=esCur(m),c=cb.value;
+  if(cb.checked){const ids=esClsIds(e,[c]);if(ids.length){if(!esCapOk(m,e,ids.length)){cb.checked=false;return}esAddFromBase(e,ids,esOwn(e))}esSort(e);fsave();esRender(m)}
+  else{const n=e.cands.filter(k=>k.src&&(appState.eleves.find(x=>x.id===k.src)||{}).classe===c).length;
+    if(n&&!confirm(`Retirer de la liste les ${n} élève(s) de la classe ${c} ?`)){cb.checked=true;return}
+    e.cands=e.cands.filter(k=>!(k.src&&(appState.eleves.find(x=>x.id===k.src)||{}).classe===c));fsave();esRender(m)}
+}
+function esAddFromBase(e,ids,tg){ids.forEach(id=>{const x=appState.eleves.find(y=>y.id===id);if(x)e.cands.push({id:'C'+Date.now()+Math.random().toString(36).slice(2,6),src:id,prenom:x.prenom,nom:x.nom,classe:tg||x.classe,sexe:x.sexe,dob:x.dob,pob:x.pob,fac:'NON',num:'',table:'',notes:{}})})}
 function esImport(m){
+  if(m==='codec'){const e=esCur(m),cl=[...document.querySelectorAll('.es-cls:checked')].map(c=>c.value);if(!cl.length)return alert('Cochez au moins une classe.');
+    const ids=esClsIds(e,cl);if(!ids.length)return alert('Les élèves de ces classes sont déjà dans la liste.');if(!esCapOk(m,e,ids.length))return;
+    esAddFromBase(e,ids,esOwn(e));esSort(e);fsave();return esRender(m)}
   const e=esCur(m),ids=[...document.querySelectorAll('.es-ck:checked')].map(c=>c.value);if(!ids.length)return alert('Cochez au moins un élève.');
   if(!esCapOk(m,e,ids.length))return;const tg=m==='codec'?E('es-target').value:null;
   ids.forEach(id=>{const x=appState.eleves.find(y=>y.id===id);if(x)e.cands.push({id:'C'+Date.now()+Math.random().toString(36).slice(2,6),src:id,prenom:x.prenom,nom:x.nom,classe:tg||x.classe,sexe:x.sexe,dob:x.dob,pob:x.pob,fac:'NON',num:'',table:'',notes:{}})});
@@ -2742,12 +2765,23 @@ function esImport(m){
 }
 function esFile(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{E('es-paste').value=r.result};r.readAsText(f)}
 function esPaste(m){
-  const e=esCur(m),tg=E('es-target2').value,rows=E('es-paste').value.split(/\r?\n/).map(l=>l.split(/\t|;|,/).map(x=>x.trim())).filter(r=>r.length>=2&&r[0]);
+  const e=esCur(m),tg=E('es-target2').value;
+  if(!tg||tg===esOwn(e))return alert("Choisissez une école à ajouter (ajoutez-la d'abord avec « Ajouter une école »). La liste des élèves de l'école de l'application ne se charge pas ici : cochez plutôt ses classes.");
+  const rows=E('es-paste').value.split(/\r?\n/).map(l=>l.split(/\t|;|,/).map(x=>x.trim())).filter(r=>r.length>=2&&r[0]);
   const add=[];rows.forEach(r=>{if(/^pr[ée]nom/i.test(r[0]))return;const d=(r[3]||'').match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);add.push({id:'C'+Date.now()+Math.random().toString(36).slice(2,6),prenom:r[0],nom:r[1],classe:tg,sexe:/^f/i.test(r[2]||'')?'F':'M',dob:d?`${d[3]}-${d[2].padStart(2,'0')}-${d[1].padStart(2,'0')}`:(r[3]||''),pob:r[4]||'',fac:/^o/i.test(r[5]||'')?'OUI':'NON',num:'',table:'',notes:{}})});
-  if(!add.length)return alert('Aucune ligne valide.');if(!esCapOk(m,e,add.length))return;
+  if(!add.length)return alert('Aucune ligne valide.');
+  const nz=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const base=appState.eleves.map(x=>({k:nz(x.prenom)+'|'+nz(x.nom),d:x.dob||''}));
+  const hit=a=>base.some(b=>b.k===nz(a.prenom)+'|'+nz(a.nom)&&(!a.dob||!b.d||a.dob===b.d));
+  const hits=add.filter(hit);
+  if(hits.length/add.length>=0.5)return alert("Cette liste correspond aux élèves de l'école de l'application : elle est refusée. Cochez plutôt les classes de votre école dans la partie 1.");
+  const keep=add.filter(a=>!(hit(a)&&a.dob&&base.some(b=>b.k===nz(a.prenom)+'|'+nz(a.nom)&&b.d===a.dob)));
+  if(keep.length<add.length)alert((add.length-keep.length)+" ligne(s) ignorée(s) : élèves de l'école de l'application.");
+  add.length=0;add.push(...keep);if(!add.length)return;
+  if(!esCapOk(m,e,add.length))return;
   e.cands.push(...add);esSort(e);fsave();esRender(m);
 }
-function esEcolesUI(){const e=esCur('codec');E('es-ecoles').innerHTML=e.ecoles.map((x,i)=>`<div class="flex gap-1"><input class="inp" value="${esc(x)}" onchange="esRenEcole(${i},this.value)"><button class="btn r !px-2" onclick="esDelEcole(${i})">✕</button></div>`).join('')}
+function esEcolesUI(){const e=esCur('codec'),own=esOwn(e);E('es-ecoles').innerHTML=e.ecoles.map((x,i)=>x===own?`<div class="flex gap-1"><input class="inp" value="${esc(x)}" readonly title="École de l'application" style="background:#f1f5f9;font-weight:700"></div>`:`<div class="flex gap-1"><input class="inp" value="${esc(x)}" onchange="esRenEcole(${i},this.value)"><button class="btn r !px-2" onclick="esDelEcole(${i})">✕</button></div>`).join('')}
 function esAddEcole(){const e=esCur('codec');if(e.ecoles.length>=20)return alert('20 écoles maximum.');e.ecoles.push('ÉCOLE '+(e.ecoles.length+1));fsave();esRender('codec')}
 function esRenEcole(i,v){const e=esCur('codec'),old=e.ecoles[i];e.ecoles[i]=v.trim()||old;e.cands.forEach(k=>{if(k.classe===old)k.classe=e.ecoles[i]});fsave();esRender('codec')}
 function esDelEcole(i){const e=esCur('codec');if(e.cands.some(k=>k.classe===e.ecoles[i])&&!confirm('Des candidats de cette école seront supprimés. Continuer ?'))return;e.cands=e.cands.filter(k=>k.classe!==e.ecoles[i]);e.ecoles.splice(i,1);fsave();esRender('codec')}
@@ -3369,8 +3403,9 @@ window.imprimerBaseEleves=function(){
   if(!L.length)return alert('Aucun élève dans la classe '+c+'.');
   const g=L.filter(e=>e.sexe==='M').length,f=L.filter(e=>e.sexe==='F').length,d=det()[c]||'';
   const box=`<table class="tbl" style="width:100%;font-size:11px;margin:4px 0 8px"><tbody><tr><td style="width:50%"><b>DÉTENTEUR DE LA CLASSE :</b> ${d?esc(d):'………………………………………'}</td><td><b>EFFECTIF :</b> Garçons : <b>${g}</b> &nbsp;•&nbsp; Filles : <b>${f}</b> &nbsp;•&nbsp; Total : <b>${L.length}</b></td></tr></tbody></table>`;
-  const rows=L.map((e,i)=>`<tr><td>${i+1}</td><td>${esc(e.matricule)}</td><td style="text-align:left">${esc(e.prenom)} ${esc(e.nom)}</td><td>${esc(e.sexe)}</td><td>${esc(fd(e.dob)||e.dob||'')}</td><td>${esc(e.pob||'')}</td><td>${esc(e.pere||'')}</td><td>${esc(e.mere||'')}</td><td>${esc(e.tel||'')}</td></tr>`);
-  pr(`<div class="pz-page">${docHeader('LISTE NOMINATIVE — CLASSE '+c)}${box}${tbl(['N°','Matricule','Prénoms et nom','Sexe','Né(e) le','À','Père','Mère','Téléphone'],rows,10)}${docFoot('LE DIRECTEUR','',true)}</div>`,'Liste_nominative_'+c);
+  const bc=L.map((e,i)=>[`<td>${i+1}</td>`,`<td>${esc(e.matricule)}</td>`,`<td style="text-align:left">${esc(e.prenom)} ${esc(e.nom)}</td>`,`<td>${esc(e.sexe)}</td>`,`<td>${esc(fd(e.dob)||e.dob||'')}</td>`,`<td>${esc(e.pob||'')}</td>`,`<td>${esc(e.pere||'')}</td>`,`<td>${esc(e.mere||'')}</td>`,`<td>${esc(e.tel||'')}</td>`]);
+  const PR=window.sslColsPrint('eleves',L,['N°','Matricule','Prénoms et nom','Sexe','Né(e) le','À','Père','Mère','Téléphone'],bc,[1,2,2,3,5,6,7,8]),rows=PR.rows;
+  pr(`<div class="pz-page">${docHeader('LISTE NOMINATIVE — CLASSE '+c)}${box}${tbl(PR.heads,rows,10)}${docFoot('LE DIRECTEUR','',true)}</div>`,'Liste_nominative_'+c);
 };
 
 /* ---------- COMPOSITIONS : OUTILS DE TEST DE POSITIONNEMENT ---------- */
@@ -3685,7 +3720,7 @@ const G=[
 {id:'transfert',ic:'🔄',t:'Transfert Tél ⇄ PC',col:'#2563eb',d:'Envoyer ou recevoir vos données entre téléphone et PC',direct:'transfert',items:[['transfert','Transfert Tél ⇄ PC']]}];
 let cur='accueil',sub='e',openG=null;
 const grpOf=t=>G.find(g=>g.items.some(i=>i[0].split(':')[0]===t));
-function badge(id){try{if(id==='fin')return appState.eleves.filter(e=>{const t=tarif(e.classe,typeEl(e.id));return t.insc>0&&paid(e.id,'insc')<t.insc}).length;
+function badge(id){try{if(id==='fin')return appState.eleves.filter(e=>{const t=tarif(e.classe,typeEl(e.id));const ia=inscAmt(t,e.id);return ia>0&&paid(e.id,'insc')<ia}).length;
 if(id==='abs'){const d=((appState.abs||{}).t||{})[new Date().toISOString().slice(0,7)];if(!d)return 0;let n=0;appState.enseignants.forEach(e=>{const l=(d.mk[e.id]||[]).reduce((a,x)=>a+(x==='J'?7:x==='D'?5:0),0),r=((d.rb||{})[e.id]||[]).reduce((a,x)=>a+(+x.h||0),0);if(l>r)n++});return n}}catch(e){}return 0}
 const bd=id=>{const n=badge(id);return n?`<span class="gm-b" title="${id==='fin'?"Élèves avec reliquat d'inscription":'Enseignants avec heures dues'}">${n}</span>`:''};
 const nav=document.querySelector('#sidebar nav');
@@ -3741,10 +3776,10 @@ body.querySelectorAll('td,th').forEach(td=>{if(td.childElementCount)return;const
 let lg=E('fin-leg');if(!lg){nav.insertAdjacentHTML('afterend','<div id="fin-leg" class="flex flex-wrap gap-1 no-print"></div>');lg=E('fin-leg')}
 lg.innerHTML=(P().classesList||[]).map(c=>`<span style="background:${ccol(c)};color:#fff;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:800">${c}</span>`).join('')}catch(e){}}
 const _fs=window.finShow;window.finShow=function(p){_fs(p);deco()};
-const notSet=(k,id,cls,type)=>{const t=tarif(cls,type);return !(t[k]>0)};
-const warn=(k,cls,type)=>`<div style="margin-top:6px;background:#fee2e2;border:1px solid #ef4444;color:#991b1b;border-radius:8px;padding:6px 10px;font-weight:700">⚠ Montant ${k==='insc'?"de l'inscription":'de la mensualité'} non paramétré pour la classe ${cls} (type ${type}). Renseignez-le dans Finance › Paramétrage : l'enregistrement est bloqué.</div>`;
+const notSet=(k,id,cls,type)=>{const t=tarif(cls,type);if(k==='insc')return !(inscAmt(t,id,(E('fi-nature')||{}).value)>0);return !(t[k]>0)};
+const warn=(k,cls,type)=>`<div style="margin-top:6px;background:#fee2e2;border:1px solid #ef4444;color:#991b1b;border-radius:8px;padding:6px 10px;font-weight:700">⚠ Montant ${k==='insc'?(((E('fi-nature')||{}).value==='REINSCRIPTION')?'de la réinscription':"de l'inscription"):'de la mensualité'} non paramétré pour la classe ${cls} (type ${type}). Renseignez-le dans Finance › Paramétrage : l'enregistrement est bloqué.</div>`;
 const _fp=window.finPrefill;window.finPrefill=function(p){_fp(p);try{const id=E(p+'-eleve').value,e=appState.eleves.find(x=>x.id===id);if(!e)return;const k=p==='fi'?'insc':'mens',type=p==='fi'?E('fi-type').value:typeEl(id);if(notSet(k,id,e.classe,type))E(p+'-info').insertAdjacentHTML('beforeend',warn(k,e.classe,type))}catch(x){}};
-const _si=window.finSaveInsc;window.finSaveInsc=function(){const id=E('fi-eleve').value,e=appState.eleves.find(x=>x.id===id);if(e&&notSet('insc',id,e.classe,E('fi-type').value)){alert(`⚠ Le montant de l'inscription n'est pas encore paramétré pour la classe ${e.classe} (type ${E('fi-type').value}).\nAllez dans Finance › Paramétrage, renseignez-le, puis revenez enregistrer.`);return}return _si()};
+const _si=window.finSaveInsc;window.finSaveInsc=function(){const id=E('fi-eleve').value,e=appState.eleves.find(x=>x.id===id);if(e&&notSet('insc',id,e.classe,E('fi-type').value)){alert(`⚠ Le montant ${E('fi-nature').value==='REINSCRIPTION'?'de la réinscription':"de l'inscription"} n'est pas encore paramétré pour la classe ${e.classe} (type ${E('fi-type').value}).\nAllez dans Finance › Paramétrage, renseignez-le, puis revenez enregistrer.`);return}return _si()};
 const _sm=window.finSaveMens;window.finSaveMens=function(){const id=E('fm-eleve').value,e=appState.eleves.find(x=>x.id===id);if(e&&notSet('mens',id,e.classe,typeEl(id))){alert(`⚠ Le montant de la mensualité n'est pas encore paramétré pour la classe ${e.classe} (type ${typeEl(id)}).\nAllez dans Finance › Paramétrage, renseignez-le, puis revenez enregistrer.`);return}return _sm()};
 /* Outils administratifs : icônes */
 const OI={affdir:['fa-bullhorn','#e11d48'],affcl:['fa-chalkboard','#0ea5e9'],quantum:['fa-hourglass-half','#f59e0b'],quantumt:['fa-hourglass-end','#d97706'],demexp:['fa-circle-question','#dc2626'],rapsucc:['fa-file-lines','#16a34a'],raprent:['fa-school-flag','#0d9488'],rapfin:['fa-flag-checkered','#7c3aed'],rapcmg:['fa-people-group','#2563eb'],carte:['fa-id-card','#1d4ed8'],autabs:['fa-user-clock','#ea580c'],autpar:['fa-people-roof','#16a34a'],regel:['fa-book','#0369a1'],regens:['fa-book-open','#0f766e'],attps:['fa-file-signature','#7c3aed'],certsco:['fa-certificate','#ca8a04'],bvmens:['fa-user-doctor','#dc2626'],bvmel:['fa-stethoscope','#e11d48'],ljme:['fa-arrow-right-to-bracket','#16a34a'],ljms:['fa-arrow-right-from-bracket','#ea580c'],ljmr:['fa-boxes-stacked','#92400e'],caisse:['fa-cash-register','#0d9488'],bonenl:['fa-dolly','#b45309'],bonsort:['fa-door-open','#64748b'],bordl:['fa-truck','#475569'],pvrec:['fa-clipboard-check','#16a34a'],boe:['fa-warehouse','#78716c'],pvcapi:['fa-gavel','#7c3aed'],pres:['fa-user-check','#059669'],decharge:['fa-handshake','#0891b2'],eval:['fa-clipboard-list','#c026d3'],evdir:['fa-user-tie','#be123c'],evadj:['fa-user-group','#9d174d'],badge:['fa-medal','#f59e0b'],attrec:['fa-award','#eab308'],transfert:['fa-right-left','#0284c7'],wperso:['fa-file-word','#2563eb']};
@@ -5034,6 +5069,110 @@ function build(){
 }
 build();
 window.addEventListener('load',()=>setTimeout(paint,300));
+})();
+</script>
+<script id="ssl-cols">
+/* Colonnes personnalisées : « Insérer une colonne » dans les bases Élèves et Enseignants */
+(function(){
+var BASE={
+  eleves:['Matricule','Prénom & Nom','Classe','Sexe','Né(e) le / à','Père','Mère','Téléphone'],
+  enseignants:['Matricule','Prénom & Nom','Sexe','Grade','Date/Lieu Nais.','Téléphone','Entrée en Service']
+};
+var TB={eleves:'eleves-table-body',enseignants:'enseignants-table-body'};
+function X(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function cols(k){appState.cols=appState.cols||{};return appState.cols[k]=appState.cols[k]||[]}
+function people(k){return k==='eleves'?appState.eleves:appState.enseignants}
+function val(p,cid){return (p.extra&&p.extra[cid])||''}
+function save(){try{saveStateToStorage()}catch(e){}}
+function refresh(k){try{if(k==='eleves')renderElevesTable();else renderEnseignantsTable()}catch(e){}}
+
+function decorate(k){
+  var tb=document.getElementById(TB[k]);if(!tb)return;
+  var table=tb.closest('table'),cs=cols(k),n=BASE[k].length;
+  table.querySelectorAll('thead th[data-col]').forEach(function(x){x.remove()});
+  if(!cs.length)return;
+  var hr=table.querySelector('thead tr'),ths=[].slice.call(hr.children),lastH={};
+  var rows=[].slice.call(tb.rows).map(function(tr){
+    var b=tr.querySelector('button[onclick*="edit"]'),m=b&&(b.getAttribute('onclick')||'').match(/'([^']+)'/);
+    return {tr:tr,id:m?m[1]:null,cells:[].slice.call(tr.children),last:{}};
+  });
+  cs.forEach(function(c){
+    var a=(typeof c.after==='number')?c.after:n-1;if(a>n-1)a=n-1;
+    var th=document.createElement('th');th.className='p-3';th.setAttribute('data-col',c.id);
+    th.innerHTML=X(c.nom)+' <span class="no-print" style="white-space:nowrap"><button type="button" title="Renommer" onclick="sslColRen(\''+k+'\',\''+c.id+'\')" style="color:#2563eb;font-size:11px;padding:0 2px">✎</button><button type="button" title="Supprimer la colonne" onclick="sslColDel(\''+k+'\',\''+c.id+'\')" style="color:#dc2626;font-size:11px;padding:0 2px">✕</button></span>';
+    if(a<0){var ref=lastH[-1];if(ref)ref.after(th);else ths[0].before(th);lastH[-1]=th}
+    else{var r2=lastH[a]||ths[a];r2.after(th);lastH[a]=th}
+    rows.forEach(function(r){
+      if(!r.id)return;
+      var p=people(k).find(function(x){return String(x.id)===String(r.id)});if(!p)return;
+      var td=document.createElement('td');td.className='p-3 text-xs';
+      td.innerHTML='<input class="ssl-col-inp" value="'+X(val(p,c.id))+'" onchange="sslColSet(\''+k+'\',\''+r.id+'\',\''+c.id+'\',this.value)">';
+      if(a<0){var q=r.last[-1];if(q)q.after(td);else r.cells[0].before(td);r.last[-1]=td}
+      else{var q2=r.last[a]||r.cells[a];q2.after(td);r.last[a]=td}
+    });
+  });
+}
+function wrap(name,k){
+  var f=window[name];if(typeof f!=='function')return;
+  window[name]=function(){var r=f.apply(this,arguments);try{decorate(k)}catch(e){console.error(e)}return r};
+}
+wrap('renderElevesTable','eleves');wrap('renderEnseignantsTable','enseignants');
+
+window.sslColSet=function(k,pid,cid,v){
+  var p=people(k).find(function(x){return String(x.id)===String(pid)});if(!p)return;
+  p.extra=p.extra||{};p.extra[cid]=v;save();
+};
+window.sslColRen=function(k,cid){
+  var c=cols(k).find(function(x){return x.id===cid});if(!c)return;
+  var v=prompt('Nouveau nom de la colonne :',c.nom);if(v===null)return;v=v.trim();if(!v)return;
+  c.nom=v;save();refresh(k);
+};
+window.sslColDel=function(k,cid){
+  var c=cols(k).find(function(x){return x.id===cid});if(!c)return;
+  if(!confirm('Supprimer la colonne « '+c.nom+' » et toutes les données saisies dedans ?'))return;
+  appState.cols[k]=cols(k).filter(function(x){return x.id!==cid});
+  people(k).forEach(function(p){if(p.extra)delete p.extra[cid]});
+  save();refresh(k);
+};
+window.sslColAdd=function(k){
+  var old=document.getElementById('ssl-col-modal');if(old)old.remove();
+  var b=BASE[k],opt='<option value="-1">Au début du tableau</option>';
+  b.forEach(function(n,i){opt+='<option value="'+i+'"'+(i===b.length-1?' selected':'')+'>Après « '+X(n)+' »'+(i===b.length-1?' (à la fin)':'')+'</option>'});
+  var o=document.createElement('div');o.id='ssl-col-modal';o.className='no-print';
+  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px';
+  o.innerHTML='<div style="background:#fff;border-radius:14px;padding:18px;max-width:420px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.3)">'
+   +'<h3 style="font-weight:800;font-size:17px;margin-bottom:10px">Insérer une colonne — '+(k==='eleves'?'Élèves':'Enseignants')+'</h3>'
+   +'<label class="lb">Nom de la colonne</label><input id="ssl-col-nom" class="inp" placeholder="Ex : Adresse, Observations, N° CNI…" style="width:100%;margin-bottom:10px">'
+   +'<label class="lb">Position</label><select id="ssl-col-pos" class="inp" style="width:100%">'+opt+'</select>'
+   +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button type="button" class="btn" id="ssl-col-no">Annuler</button><button type="button" class="btn g" id="ssl-col-ok">Insérer</button></div></div>';
+  document.body.appendChild(o);
+  var inp=document.getElementById('ssl-col-nom');inp.focus();
+  var close=function(){o.remove()};
+  document.getElementById('ssl-col-no').onclick=close;
+  var ok=function(){
+    var nom=inp.value.trim();if(!nom){alert('Donnez un nom à la colonne.');return}
+    cols(k).push({id:'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),nom:nom,after:parseInt(document.getElementById('ssl-col-pos').value,10)});
+    save();close();refresh(k);
+  };
+  document.getElementById('ssl-col-ok').onclick=ok;
+  inp.addEventListener('keydown',function(e){if(e.key==='Enter')ok()});
+};
+/* Impression (liste nominative des élèves) : insère les colonnes personnalisées */
+window.sslColsPrint=function(k,items,heads,rowCells,map){
+  var cs=cols(k),H=heads.slice(),R=rowCells.map(function(r){return r.slice()});
+  var ins=cs.map(function(c){var a=(typeof c.after==='number')?c.after:BASE[k].length-1;return {c:c,pos:a<0?0:(map[Math.min(a,map.length-1)]||0)}});
+  var order=ins.map(function(x,i){return {x:x,i:i}}).sort(function(a,b){return a.x.pos-b.x.pos||a.i-b.i});
+  var off=0;
+  order.forEach(function(o){
+    var at=o.x.pos+1+off;
+    H.splice(at,0,X(o.x.c.nom));
+    R.forEach(function(r,ri){r.splice(at,0,'<td>'+X(val(items[ri],o.x.c.id))+'</td>')});
+    off++;
+  });
+  return {heads:H,rows:R.map(function(r){return '<tr>'+r.join('')+'</tr>'})};
+};
+document.head.insertAdjacentHTML('beforeend','<style>.ssl-col-inp{border:1px solid #cbd5e1;border-radius:6px;padding:3px 6px;font-size:12px;min-width:110px;width:100%;background:#fff}@media print{.ssl-col-inp{border:none!important;background:transparent!important;padding:0!important;min-width:0}}</style>');
+try{refresh('eleves');refresh('enseignants')}catch(e){}
 })();
 </script>
 <script id="ssl-lang">
