@@ -4821,6 +4821,9 @@ const b64d=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';c
 const dev=()=>{let d=LS.g('ssl_device_id');if(!d){d=Math.random().toString(36).slice(2,10)+Date.now().toString(36);LS.s('ssl_device_id',d)}return d};
 const licRead=()=>{try{return JSON.parse(LS.g('ssl_lic')||'{}')||{}}catch(e){return {}}};
 const licWrite=o=>LS.s('ssl_lic',JSON.stringify(o));
+const NVALL=['pre','elem','ms'],NVNAME={pre:'Préscolaire',elem:'Élémentaire',ms:'Moyen Secondaire'};
+const nvOf=()=>{const l=licRead();return Array.isArray(l.nv)&&l.nv.length?l.nv:['elem']};
+window.sslAllowed=function(lv){try{const l=licRead();if(!l.act)return true;if(nvOf().indexOf(lv)>=0)return true;return !!(window.sslExtra&&window.sslExtra(lv))}catch(e){return true}};
 const school=()=>{try{return String(appState.params.nomEcole||'').replace(/\s+/g,' ').trim()}catch(e){return ''}};
 /* les 150 élèves d'exemple ne comptent pas dans la limite de la démo */
 const isSample=e=>{const i=+e.id;return /^\d+$/.test(String(e.id))&&i>=1&&i<=150&&String(e.tel)==='77'+(1000000+i*357)};
@@ -4870,6 +4873,7 @@ window.licActivate=async function(text){
       }
     }
   }catch(e){}
+  {const nvn=String(p.nv||'elem').split(',').map(x=>x.trim()).filter(x=>NVALL.indexOf(x)>=0);l.nv=Array.from(new Set((l.act?nvOf():[]).concat(nvn.length?nvn:['elem'])))}
   l.exp=Math.max(now,l.max||0,l.exp||0)+p.days*DAY;l.act=1;l.max=Math.max(l.max||0,now);
   l.acu.push(p.n);l.acu=l.acu.slice(-30);
   if(!licWrite(l)){
@@ -4897,9 +4901,11 @@ function formData(){
   if(!ief||ief.length>60||ief===DEMOV)return{err:"Renseignez l'IEF."};
   if(!nom||nom.length>90||nom===DEMOV.toUpperCase())return{err:"Renseignez le nom de l'école."};
   if(!an)return{err:"Année scolaire invalide. Exemple : 2026-2027."};
-  return{ia,ief,nom,an};
+  const nv=NVALL.filter(k=>{const c=E('ac-nv-'+k);return c&&c.checked});
+  if(!nv.length)return{err:"Choisissez au moins un niveau à activer."};
+  return{ia,ief,nom,an,nvs:nv.map(k=>NVNAME[k]).join(', ')};
 }
-const msgFrom=f=>"*Demande d'activation*\nIA : "+f.ia+"\nIEF : "+f.ief+"\nÉcole : "+f.nom+"\nAnnée scolaire : "+f.an+"\nID appareil : "+dev()+"\nMontant : "+PRICE+" (Wave / Orange Money)\nID de transaction : ______";
+const msgFrom=f=>"*Demande d'activation*\nIA : "+f.ia+"\nIEF : "+f.ief+"\nÉcole : "+f.nom+"\nAnnée scolaire : "+f.an+"\nNiveaux : "+f.nvs+"\nID appareil : "+dev()+"\nMontant : "+PRICE+" (Wave / Orange Money)\nID de transaction : ______";
 function panel(isLocked,why){
   const RO=sealedNow()?' readonly':'';
   modal('<div class="card" style="max-width:440px;width:100%;max-height:93vh;overflow:auto"><h3 class="font-bold text-lg">'+(isLocked?'⛔ Démo terminée':"🔑 Activer l'application")+'</h3>'+
@@ -4910,6 +4916,8 @@ function panel(isLocked,why){
   '<label class="lb">IEF</label><input id="ac-ief" class="inp" list="ac-dl-ief" autocomplete="off" value="'+H(IDV('ief'))+'"'+RO+'><datalist id="ac-dl-ief"></datalist>'+
   '<label class="lb">Nom de l\'école</label><input id="ac-nom" class="inp" autocomplete="off" value="'+H(IDV('nomEcole'))+'"'+RO+'>'+
   '<label class="lb">Année scolaire</label><input id="ac-an" class="inp" placeholder="2026-2027" inputmode="numeric" autocomplete="off" value="'+H(IDV('anneeScolaire'))+'"'+RO+'></div>'+
+  '<div class="border rounded-lg p-2 mt-2 bg-amber-50 text-sm"><b>Niveaux à activer</b><div class="text-xs text-slate-600 mb-1">Seuls les niveaux choisis seront visibles après activation. Les autres pourront être ajoutés plus tard (bouton « Autres niveaux à activer »).</div>'+
+  NVALL.map(k=>'<label style="display:block;padding:3px 0"><input type="checkbox" id="ac-nv-'+k+'"'+((sealedNow()||licRead().act?nvOf():['elem']).indexOf(k)>=0?' checked':'')+'> '+NVNAME[k]+'</label>').join('')+'</div>'+
   '<div class="border rounded-lg p-2 mt-2 bg-emerald-50 text-sm"><b>2. Payez la licence annuelle : '+PRICE+'</b><div class="text-xs text-slate-600">Wave ou Orange Money au <b>'+TEL+'</b>. Changement d\'appareil : '+TRF+'.</div><div class="flex flex-wrap gap-2 mt-1"><button class="btn g" id="ac-wa">Envoyer la demande sur WhatsApp</button><button class="btn l" id="ac-cp">Copier la demande</button></div></div>'+
   '<div class="border rounded-lg p-2 mt-2 bg-blue-50 text-sm"><b>3. Collez le code reçu</b><textarea id="ac-code" class="inp" rows="3" placeholder="LIC1.…" style="font-family:monospace;font-size:11px"></textarea><button class="btn mt-1" style="background:#2563eb" id="ac-ok">Activer</button><div id="ac-msg" class="text-xs mt-1"></div></div>'+
   '<div class="flex flex-wrap gap-2 justify-between mt-3"><button class="btn l" id="ac-bk">💾 Sauvegarder mes données</button>'+(isLocked?'':'<button class="btn l" id="ac-cl">Fermer</button>')+'</div></div>',isLocked?100000:10020);
@@ -4922,7 +4930,7 @@ function panel(isLocked,why){
   E('ac-ok').onclick=async()=>{const m=E('ac-msg');m.textContent='Vérification…';const r=await window.licActivate(E('ac-code').value);
     if(r.err){m.innerHTML='<span class="text-red-600">'+H(r.err)+'</span>';return}
     m.innerHTML='<span class="text-emerald-700">✔ Activé jusqu\'au '+new Date(r.exp*1000).toLocaleDateString('fr-FR')+'.</span>';
-    setTimeout(()=>{locked=false;closeM();check();if(r.reload)location.reload()},900)};
+    setTimeout(()=>{locked=false;closeM();check();try{window.sslLvRefresh&&window.sslLvRefresh()}catch(e){}if(r.reload)location.reload()},900)};
 }
 function check(){
   try{
@@ -5336,7 +5344,8 @@ const dev=()=>{let d=LS.g('ssl_device_id');if(!d){d=Math.random().toString(36).s
 const P=()=>(typeof appState!=='undefined'&&appState.params)||{};
 let LVL='ms';
 const LV={ms:{store:'moyen',tab:'tab-ms',name:'Moyen Secondaire',NAME:'MOYEN SECONDAIRE',short:'Moyen & Secondaire',ic:'🏫',groups:['moyen','secondaire'],code:true,col:'#f59e0b'},
-          pre:{store:'presco',tab:'tab-pre',name:'Préscolaire',NAME:'PRÉSCOLAIRE',short:'Préscolaire',ic:'🧸',groups:['presco'],code:false,col:'#ec4899'}};
+          pre:{store:'presco',tab:'tab-pre',name:'Préscolaire',NAME:'PRÉSCOLAIRE',short:'Préscolaire',ic:'🧸',groups:['presco'],code:true,col:'#ec4899'},
+          elem:{store:'elemX',tab:'tab-elem',name:'Élémentaire',NAME:'ÉLÉMENTAIRE',short:'Élémentaire',ic:'📚',groups:[],code:true,col:'#16a34a'}};
 const L=()=>LV[LVL];
 function S(lv){
   const d=LV[lv];
@@ -5363,7 +5372,8 @@ function S(lv){
 }
 function M(){return S(LVL)}
 const save=()=>{try{window.saveStateToStorage()}catch(e){}};
-const isAct=lv=>{try{return S(lv).active===true}catch(e){return false}};
+window.sslExtra=lv=>{try{return S(lv).active===true}catch(e){return false}};
+const isAct=lv=>{try{return window.sslAllowed(lv)===true}catch(e){return true}};
 const isActive=()=>isAct(LVL);
 const nbClasses=()=>L().groups.reduce((a,g)=>a+M().classes[g].length,0);
 const demo=()=>{const n=String(P().nomEcole||'').trim();return !n||n==='Version démo'};
@@ -5387,7 +5397,7 @@ document.head.insertAdjacentHTML('beforeend','<style id="lv-css">'+
 '.ms-x{border:0;background:transparent;color:#dc2626;cursor:pointer;font-weight:900;margin-left:4px;font-size:12px}'+
 '#lv-bar{display:flex;gap:8px;justify-content:center;align-items:center;padding:6px 10px;background:#0f172a;border-bottom:1px solid #1e293b;flex:none}'+
 'body.fs-mode #lv-bar{display:none}'+
-'.lv-sw{display:inline-flex;gap:6px;align-items:center}'+
+'.lv-sw{display:inline-flex;gap:6px;align-items:center}.lv-more{background:#fff!important;color:#334155!important;border:1px dashed #64748b!important}'+
 '.lv-b{border:2px solid #334155;background:#1e293b;color:#cbd5e1;border-radius:999px;padding:5px 14px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}'+
 '.lv-b:hover{filter:brightness(1.2)}'+
 '.lv-b.lv-pre.on{background:#ec4899;border-color:#ec4899;color:#fff}.lv-b.lv-elem.on{background:#10b981;border-color:#10b981;color:#fff}.lv-b.lv-ms.on{background:#f59e0b;border-color:#f59e0b;color:#111}'+
@@ -5427,7 +5437,10 @@ async function verifyMS(tok){
     PK=PK||await crypto.subtle.importKey('jwk',{kty:'EC',crv:'P-256',x:PUB.x,y:PUB.y,ext:true},{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
     if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},PK,b64d(m[2]),new TextEncoder().encode('MS1.'+m[1])))return null;
     const p=JSON.parse(new TextDecoder().decode(b64d(m[1])));
-    return(p.v===1&&p.k==='ms'&&p.n&&p.d&&p.t)?p:null;
+    if(!(p.v===1&&p.n&&p.d&&p.t))return null;
+    if(p.k==='lv'&&['pre','elem','ms'].indexOf(p.lv)>=0){p.lvl=p.lv;return p}
+    if(p.k==='ms'){p.lvl='ms';return p}
+    return null;
   }catch(e){return null}
 }
 const failLeft=()=>{try{return Math.max(0,Math.ceil(((JSON.parse(LS.g('ms_fail')||'{}').u||0)-Date.now())/1000))}catch(e){return 0}};
@@ -5447,7 +5460,7 @@ function readForm(){const o={};FIELDS.forEach(f=>{const e=E('ms-f-'+f[0]);o[f[0]
 function buildMsg(f){
   const p=P();
   return "*Demande d'activation "+LV[actLv].NAME+"*\nIA : "+(p.ia||'')+"\nIEF : "+(p.ief||'')+"\nÉcole : "+(p.nomEcole||'')+"\nAnnée scolaire : "+(p.anneeScolaire||'')+
-  "\nID appareil : "+dev()+"\nChef d'établissement : "+f.chef+"\nTél. chef : "+f.telChef+"\nN° autorisation : "+f.aut+"\nAdresse : "+f.adresse+"\nTél. établissement : "+f.tel+(f.email?"\nEmail : "+f.email:'')+
+  "\nNiveau : "+LV[actLv].name+"\nID appareil : "+dev()+"\nChef d'établissement : "+f.chef+"\nTél. chef : "+f.telChef+"\nN° autorisation : "+f.aut+"\nAdresse : "+f.adresse+"\nTél. établissement : "+f.tel+(f.email?"\nEmail : "+f.email:'')+
   "\nID de la transaction : ____________";
 }
 function checkForm(f){
@@ -5459,7 +5472,7 @@ function openActivation(lv){
   if(typeof lv==='string')actLv=lv;
   if(!LV[actLv].code){openEtab(true);return}
   const e=S(actLv).etab,p=P();
-  modal('<h3 style="font-weight:800;font-size:18px">Ajouter le Moyen Secondaire</h3>'+
+  modal('<h3 style="font-weight:800;font-size:18px">Activer : '+esc(LV[actLv].name)+'</h3>'+
   '<p style="font-size:12px;color:#64748b;margin:2px 0 8px">L\'IA, l\'IEF et l\'année scolaire sont repris de l\'élémentaire.</p>'+
   '<div style="background:#f1f5f9;border-radius:10px;padding:8px 10px;font-size:13px"><b>IA :</b> '+esc(p.ia||'')+' &nbsp; <b>IEF :</b> '+esc(p.ief||'')+'<br><b>École :</b> '+esc(p.nomEcole||'')+' &nbsp; <b>Année :</b> '+esc(p.anneeScolaire||'')+'</div>'+
   '<div style="font-weight:800;font-size:14px;margin-top:12px">1. Remplissez le formulaire</div>'+
@@ -5482,6 +5495,7 @@ async function validate(){
   const p=await verifyMS(mm[0]);
   if(!p){failAdd();return err('Code invalide ou modifié.')}
   if(p.d!==dev())return err("Ce code est destiné à un autre appareil. Faites la demande depuis cet appareil.");
+  if(p.lvl!==actLv)return err("Ce code est destiné au niveau « "+LV[p.lvl].name+" », pas à « "+LV[actLv].name+" ».");
   let used=[];try{used=JSON.parse(LS.g('ms_used')||'[]')}catch(e){}
   if(used.indexOf(p.n)>=0)return err("Ce code a déjà été utilisé : il ne sert qu'une seule fois.");
   const now=Date.now()/1000;
@@ -5489,7 +5503,7 @@ async function validate(){
   if(p.t-now>2*DAY)return err("La date de cet appareil est incorrecte. Corrigez la date et l'heure.");
   used.push(p.n);if(!LS.s('ms_used',JSON.stringify(used.slice(-30))))return err("Mémoire pleine : impossible d'activer.");
   const m=S(actLv);m.etab=f;m.seal=mm[0];m.active=true;m.since=Date.now();save();LS.s('ms_fail','{}');
-  closeM();refresh();toast(LV[actLv].name+' activé ✔');window.switchTab(actLv);
+  closeM();refresh();applyVis();toast(LV[actLv].name+' activé ✔');window.switchTab(actLv==='elem'?'accueil':actLv);
 }
 
 function openEtab(first){
@@ -5512,8 +5526,8 @@ function openEtab(first){
 /* ---------- carte dans Paramètres ---------- */
 function renderCard(){
   const c=E('ms-card');if(!c)return;
-  const row=lv=>{const d=LV[lv],a=isAct(lv);return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;padding:6px 0"><div><div style="font-weight:800;font-size:16px">'+d.ic+' '+esc(d.short)+'</div><div style="font-size:12px;color:#64748b">'+(a?'Niveau activé.':(d.code?"Ajoutez le collège et le lycée (code d'activation requis).":'Ajoutez le préscolaire : crèche, petite, moyenne et grande sections.'))+'</div></div>'+(a?'<button type="button" class="ms-b o" data-go="'+lv+'">ALLER AU '+esc(d.NAME)+'</button>':'<button type="button" class="ms-b" data-add="'+lv+'">AJOUTER '+(lv==='pre'?'LE ':'')+esc(d.NAME)+'</button>')+'</div>'};
-  c.innerHTML=row('pre')+'<div style="border-top:1px solid #e2e8f0"></div>'+row('ms');
+  const row=lv=>{const d=LV[lv],a=isAct(lv);return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;padding:6px 0"><div><div style="font-weight:800;font-size:16px">'+d.ic+' '+esc(d.short)+'</div><div style="font-size:12px;color:#64748b">'+(a?'Niveau activé.':"Code d'activation requis : remplissez le formulaire de ce niveau.")+'</div></div>'+(a?'<button type="button" class="ms-b o" data-go="'+lv+'">ALLER AU '+esc(d.NAME)+'</button>':'<button type="button" class="ms-b" data-add="'+lv+'">AJOUTER '+(lv==='pre'?'LE ':'')+esc(d.NAME)+'</button>')+'</div>'};
+  c.innerHTML=['elem','pre','ms'].filter(k=>k!=='elem'||!isAct('elem')).map(row).join('<div style="border-top:1px solid #e2e8f0"></div>');
   c.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>openActivation(b.dataset.add));
   c.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>window.switchTab(b.dataset.go));
 }
@@ -5552,6 +5566,22 @@ function renderMS0(){
   const GRP=(c,t,items)=>'<div class="ms-grp"><div class="ms-gh" style="background:'+c+'">'+t+'</div>'+items.join('')+'</div>';
   const comp=pre?[it('📚','Matières & Notes (évaluation)','ext:notes','3 trimestres'),it('🧾','Bulletins','ext:bulletins',''),it('📊','Statistiques','ext:stats',''),it('🎓','Propositions de passage','ext:passage','')]
     :[it('📚','Matières et coefficients','matieres',''),it('⬇️','Télécharger une feuille de notes','fiches','Excel · PDF · Word'),it('📄','Feuilles de notes par classe','notes','saisie · import'),it('🧾','Bulletins (semestre 1 et 2)','bulletins','impression · PDF'),it('📑','Relevés de notes (général, BFEM/BAC)','releves',''),it('🧪','Examen blanc','exblanc','BFEM · BAC')];
+  if(innerWidth>=900){
+    const img=(E('home-img')||{}).src||'';
+    const chip=x=>'<button type="button" data-act="'+x[0]+'">'+esc(x[1])+'</button>';
+    const TL=(col,ic,t,d,items)=>'<div class="hc" style="--c:'+col+'" data-act="'+items[0][0]+'"><div class="hc-i">'+ic+'</div><div class="hc-t">'+t+'</div><div class="hc-d">'+d+'</div>'+(items.length>1?'<div class="hc-s">'+items.map(chip).join('')+'</div>':'')+'</div>';
+    const compC=pre?[['ext:notes','Matières & Notes'],['ext:bulletins','Bulletins'],['ext:stats','Statistiques'],['ext:passage','Passage']]
+      :[['matieres','Matières'],['fiches','Fiches de notes'],['notes','Saisie des notes'],['bulletins','Bulletins'],['releves','Relevés'],['exblanc','Examen blanc']];
+    s.innerHTML='<div class="lvh-ban">'+(img?'<img src="'+img+'" alt="SSL">':'')+'<div class="lvh-tx"><p class="lvh-k">SAMBA SY LOGICIELS</p><h1>'+esc(L().NAME)+'</h1><p class="lvh-e">'+esc(P().nomEcole||'')+' — '+esc(P().anneeScolaire||'')+'</p><p class="lvh-n">'+n+' classe(s) activée(s) • '+M().eleves.length+' élèves • '+M().enseignants.length+' professeurs</p></div></div>'+
+    '<div id="lvh-tiles">'+
+    TL('#0ea5e9','⚙️','Paramètres','Classes, élèves, professeurs, logo et établissement',[['classes','Classes'],['eleves','Élèves'],['profs','Professeurs'],['media','Logo & cachet'],['etab','Établissement']])+
+    TL('#7c3aed','📝','Composition et Évaluation',pre?'Notes, bulletins, statistiques, passage':'Notes, bulletins, relevés, examen blanc',compC)+
+    TL('#f59e0b','💰','Finance','Inscriptions, mensualités, rappels, caisse',[['ext:finance','Gestion financière']])+
+    TL('#475569','🧰','Outils administratifs','Affichages, rapports, PV, attestations, registres',[['ext:outils','Outils administratifs']])+
+    TL('#475569','🗂️','Ressources','Emplois du temps, fiches et guides pédagogiques',[['depot','Dépôt commun']])+'</div>';
+    s.querySelectorAll('[data-act]').forEach(b=>b.onclick=e=>{e.stopPropagation();openView(b.dataset.act)});
+    lvHomeSync();return;
+  }
   s.innerHTML='<div style="border-radius:16px;background:#0f172a;color:#fff;padding:22px"><div style="color:#34d399;font-size:12px;font-weight:800;letter-spacing:.25em">SAMBA SY LOGICIELS</div><div style="font-size:26px;font-weight:900;margin-top:4px">'+esc(L().NAME)+'</div><div style="color:#cbd5e1;font-size:13px;margin-top:6px">'+esc(P().nomEcole||'')+' · '+esc(P().anneeScolaire||'')+'</div><div style="color:#6ee7b7;font-size:12px;margin-top:2px">'+n+' classe(s) activée(s)</div></div>'+
   '<div class="grid sm:grid-cols-2 gap-4">'+
   GRP('#0f766e','⚙️ GROUPE PARAMÈTRES',[it('🏷️','Activation des classes','classes',n?n+' classe(s)':'à faire en premier'),it('🎓','Base de données élèves','eleves',M().eleves.length+' élève(s)'),it('👩‍🏫','Base de données des professeurs','profs',M().enseignants.length+' prof(s)'),it('🖼️','Logo, cachet et signature','media',''),it('🏫',"Informations de l'établissement",'etab','')])+
@@ -6753,7 +6783,38 @@ function useLv(lv){
   LVL=lv;const x=ST[lv];view=x.view.indexOf('ext:')===0?'home':x.view;selClasse=x.selClasse;selMat=x.selMat;selSem=x.selSem;bulStu=x.bulStu;
 }
 const SW=()=>'<span class="lv-sw">'+[['pre','PRÉSCOLAIRE','PRÉSCO.'],['elem','ÉLÉMENTAIRE','ÉLÉM.'],['ms','MOYEN SECONDAIRE','MOY-SEC']].map(x=>'<button type="button" data-lv="'+x[0]+'" class="lv-b lv-'+x[0]+'"><span class="lv-f">'+x[1]+'</span><span class="lv-s">'+x[2]+'</span></button>').join('')+'</span>';
-function syncSw(){document.querySelectorAll('[data-lv]').forEach(b=>b.classList.toggle('on',b.dataset.lv===level))}
+function lvHomeSync(){
+  try{
+    const b=document.body,t=E(L().tab);
+    const on=level!=='elem'&&level===LVL&&view==='home'&&isAct(level)&&innerWidth>=900&&!!t&&!t.classList.contains('hidden');
+    if(on){if(!b.classList.contains('lv-home'))b.classList.add('lv-home');if(b.classList.contains('fs-mode'))b.classList.remove('fs-mode');if(b.classList.contains('show-menu'))b.classList.remove('show-menu')}
+    else if(b.classList.contains('lv-home')){b.classList.remove('lv-home');if(level!=='elem'&&!b.classList.contains('fs-mode'))b.classList.add('fs-mode')}
+  }catch(e){}
+}
+function syncSw(){lvHomeSync();document.querySelectorAll('[data-lv]').forEach(b=>b.classList.toggle('on',b.dataset.lv===level));try{applyVis()}catch(e){}}
+function applyVis(){
+  const miss=['pre','elem','ms'].some(k=>!isAct(k));
+  document.querySelectorAll('.lv-sw').forEach(sw=>{
+    sw.querySelectorAll('[data-lv]').forEach(b=>{b.style.display=isAct(b.dataset.lv)?'':'none'});
+    const mb=sw.querySelector('[data-more]');
+    if(miss&&!mb)sw.insertAdjacentHTML('beforeend','<button type="button" data-more="1" class="lv-b lv-more"><span class="lv-f">＋ Autres niveaux à activer</span><span class="lv-s">＋ Autres niveaux</span></button>');
+    else if(!miss&&mb)mb.remove();
+  });
+}
+function enforceLv(){
+  try{if(isAct(level))return;const t=['elem','pre','ms'].find(isAct);if(t&&t!==level)window.switchTab(t==='elem'?'accueil':t)}catch(e){}
+}
+function openMore(){
+  const miss=['pre','elem','ms'].filter(k=>!isAct(k));
+  if(!miss.length){toast('Tous les niveaux sont activés.');return}
+  if(miss.length===1){openActivation(miss[0]);return}
+  modal('<h3 style="font-weight:800;font-size:18px">Autres niveaux à activer</h3><p style="font-size:12px;color:#64748b;margin:2px 0 8px">Choisissez le niveau : son formulaire d\'activation s\'ouvre, prêt à être renseigné.</p>'+
+    miss.map(k=>'<button type="button" class="ms-b" data-mo="'+k+'" style="display:block;width:100%;margin-top:8px">'+LV[k].ic+' '+esc(LV[k].NAME)+'</button>').join('')+
+    '<div style="text-align:right;margin-top:10px"><button type="button" class="ms-b s" id="ms-x">Fermer</button></div>');
+  document.querySelectorAll('#ms-modal [data-mo]').forEach(b=>b.onclick=()=>openActivation(b.dataset.mo));
+  E('ms-x').onclick=closeM;
+}
+window.sslLvRefresh=()=>{applyVis();enforceLv();try{renderCard()}catch(e){}};
 function setLevel(lv){
   toCtx(lv);
   level=lv;LS.s('ssl_level',lv);
@@ -6767,7 +6828,7 @@ function fixBar(){
 }
 function closeMenu(){document.body.classList.remove('show-menu')}
 function openView(a){
-  closeMenu();
+  closeMenu();lvOpen=null;
   const wasExt=view.indexOf('ext:')===0,go=()=>{if(wasExt)window.switchTab(LVL);else renderMS()};
   if(a.indexOf('ext:')===0){
     if(!nbClasses()){toast("Activez d'abord les classes (Paramètres › Activation des classes).");return}
@@ -6780,25 +6841,30 @@ function openView(a){
 }
 const lvBack=()=>{if(view.indexOf('ext:')===0){view='home';window.switchTab(LVL);return}const p=PARENT[view];if(p){view=p;renderMS()}};
 const lvHome=()=>{const w=view.indexOf('ext:')===0;view='home';if(w)window.switchTab(LVL);else renderMS()};
+let lvOpen=null;
 function menuLv(){
   const c=E('gm-lv');if(!c)return;
   if(level==='elem'){c.innerHTML='';return}
   const it=(v,t,ic)=>'<button class="'+(view===v?'act':'')+'" data-lvg="'+v+'">'+ic+' '+esc(t)+'</button>';
-  const G=(col,ic,t,items)=>'<div class="gm-g"><div class="gm-h" style="--c:'+col+';cursor:default"><span class="gm-i">'+ic+'</span><span class="gm-t">'+t+'</span></div><div class="gm-s">'+items.join('')+'</div></div>';
+  const G=(id,col,ic,t,items,go)=>{
+    const has=items.some(x=>x.indexOf('class="act"')>=0),open=!go&&(lvOpen===id||(lvOpen===null&&has));
+    return '<div class="gm-g"><button type="button" class="gm-h '+((go&&has)||(!go&&has&&!open)?'act':'')+'" style="--c:'+col+'" data-lvh="'+id+'"'+(go?' data-go="'+go+'"':'')+'><span class="gm-i">'+ic+'</span><span class="gm-t">'+t+'</span>'+(go?'':'<span class="gm-a">'+(open?'▾':'▸')+'</span>')+'</button>'+(open?'<div class="gm-s">'+items.join('')+'</div>':'')+'</div>';
+  };
   const comp=LVL==='pre'?[it('ext:notes','Matières & Notes','📚'),it('ext:bulletins','Bulletins','🧾'),it('ext:stats','Statistiques','📊'),it('ext:passage','Propositions de passage','🎓')]
     :[it('matieres','Matières et coefficients','📚'),it('fiches','Télécharger une feuille de notes','⬇️'),it('notes','Feuilles de notes par classe','📄'),it('bulletins','Bulletins','🧾'),it('releves','Relevés de notes','📑'),it('exblanc','Examen blanc','🧪')];
   c.innerHTML='<button class="gm-h '+(view==='home'?'act':'')+'" style="--c:'+L().col+'" data-lvg="home"><span class="gm-i">'+L().ic+'</span><span class="gm-t">Accueil · '+esc(L().short)+'</span></button>'+
-  G('#0ea5e9','⚙️','Paramètres',[it('classes','Activation des classes','🏷️'),it('eleves','Base élèves','🎓'),it('profs','Base professeurs','👩‍🏫'),it('media','Logo, cachet, signature','🖼️'),it('etab',"Informations de l'établissement",'🏫')])+
-  G('#7c3aed','📝','Composition et Évaluation',comp)+
-  G('#f59e0b','💰','Finance',[it('ext:finance','Gestion financière','💰')])+
-  G('#475569','🧰','Outils administratifs',[it('ext:outils','Outils administratifs','🧰')])+
-  G('#475569','🗂️','Ressources',[it('depot','Dépôt commun','📂')]);
+  G('par','#0ea5e9','⚙️','Paramètres',[it('classes','Activation des classes','🏷️'),it('eleves','Base élèves','🎓'),it('profs','Base professeurs','👩‍🏫'),it('media','Logo, cachet, signature','🖼️'),it('etab',"Informations de l'établissement",'🏫')])+
+  G('cmp','#7c3aed','📝','Composition et Évaluation',comp)+
+  G('fin','#f59e0b','💰','Finance',[it('ext:finance','Gestion financière','💰')],'ext:finance')+
+  G('out','#475569','🧰','Outils administratifs',[it('ext:outils','Outils administratifs','🧰')],'ext:outils')+
+  G('res','#475569','🗂️','Dépôt commun',[it('depot','Dépôt commun','📂')],'depot');
   c.querySelectorAll('[data-lvg]').forEach(b=>b.onclick=()=>openView(b.dataset.lvg));
+  c.querySelectorAll('[data-lvh]').forEach(b=>b.onclick=()=>{if(b.dataset.go){openView(b.dataset.go);return}lvOpen=(lvOpen===b.dataset.lvh)?'':b.dataset.lvh;menuLv()});
 }
 
 function goLevel(lv){
   if(lv===level)return;
-  if(lv!=='elem'&&!isAct(lv)){openActivation(lv);return}
+  if(!isAct(lv)){openActivation(lv);return}
   try{if(window.__nbHome)window.__nbHome()}catch(e){}   /* remet à zéro l'historique de l'ancien niveau */
   window.switchTab(lv==='elem'?(lastElem||'accueil'):lv);
 }
@@ -6835,7 +6901,7 @@ function init(){
   const nav=document.querySelector('#sidebar nav');if(nav)nav.insertAdjacentHTML('afterbegin','<div id="gm-lv"></div>');
   const hd=document.querySelector('header');if(hd)hd.insertAdjacentHTML('afterend','<div id="lv-bar" class="no-print">'+SW()+'</div>');
   const bar=E('navbar-fs');if(bar)bar.insertAdjacentHTML('afterbegin',SW());
-  document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-lv]');if(b){e.preventDefault();goLevel(b.dataset.lv)}});
+  document.addEventListener('click',e=>{const mo=e.target.closest&&e.target.closest('[data-more]');if(mo){e.preventDefault();openMore();return}const b=e.target.closest&&e.target.closest('[data-lv]');if(b){e.preventDefault();goLevel(b.dataset.lv)}});
   /* Retour / Accueil / Menu : restent dans le niveau choisi */
   const bb=E('nb-back'),bh=E('nb-home'),bm=E('nb-menu');
   if(bh)window.__nbHome=bh.onclick;
@@ -6854,7 +6920,9 @@ function init(){
   /* le code du Moyen Secondaire doit rester valide pour cet appareil */
   const m=S('ms');
   const back=()=>{const lv=LS.g('ssl_level');if((lv==='ms'||lv==='pre')&&isAct(lv))window.switchTab(lv)};
-  if(m.active){verifyMS(m.seal).then(p=>{if(!p||p.d!==dev()){m.active=false;save();renderCard();if(level==='ms')goLevel('elem')}else back()})}else back();
+  ['ms','elem','pre'].forEach(lv=>{const x=S(lv);if(x.active&&(x.seal||lv!=='pre')){verifyMS(x.seal).then(p=>{if(!p||p.d!==dev()||p.lvl!==lv){x.active=false;save();renderCard();applyVis();enforceLv()}})}});
+  back();applyVis();enforceLv();setInterval(()=>{applyVis();enforceLv()},1500);
+  new MutationObserver(lvHomeSync).observe(document.body,{attributes:true,attributeFilter:['class']});let _w=innerWidth>=900;window.addEventListener('resize',()=>{const w=innerWidth>=900;if(w!==_w){_w=w;if(level!=='elem'&&view==='home')renderMS()}lvHomeSync()});
 }
 if(document.readyState==='complete')setTimeout(init,300);else window.addEventListener('load',()=>setTimeout(init,1500));
 
@@ -7202,6 +7270,62 @@ function exAtts(b,e,s){
 }
 }
 
+})();
+
+/* ===== ACCUEIL AJUSTÉ À L'ÉCRAN (PC) : mise en page compacte + réduction automatique si l'écran est bas ===== */
+(function(){'use strict';
+const E=id=>document.getElementById(id);
+document.head.insertAdjacentHTML('beforeend','<style id="fit-css">'+
+'@media(min-width:900px){'+
+'body:not(.fs-mode) header .h-16{height:46px}body:not(.fs-mode) header .h-10{height:32px;width:32px}'+
+'body:not(.fs-mode) #lv-bar{padding:3px 10px}body:not(.fs-mode) #lv-bar .lv-b{padding:3px 14px}'+
+'body:not(.fs-mode) main{padding:10px 18px 44px!important}'+
+'body:not(.fs-mode) #sidebar nav{padding-top:8px!important;padding-bottom:8px!important}'+
+'body:not(.fs-mode) #gm,body:not(.fs-mode) #gm-lv{gap:4px}'+
+'body:not(.fs-mode) .gm-h{padding:7px 11px;font-size:13px;border-radius:10px}body:not(.fs-mode) .gm-i{font-size:17px}'+
+'body:not(.fs-mode) .gm-s{margin:2px 0 2px 16px}body:not(.fs-mode) .gm-s button{padding:5px 9px;font-size:12px}'+
+'body:not(.fs-mode) #tab-accueil,body.lv-home #tab-ms,body.lv-home #tab-pre{max-width:none!important}'+
+'body:not(.fs-mode) #tab-accueil>*+*,body.lv-home #tab-ms>*+*,body.lv-home #tab-pre>*+*{margin-top:10px!important}'+
+'body:not(.fs-mode) #tab-accueil>div:first-child{border-radius:14px}'+
+'body:not(.fs-mode) #home-img{width:160px!important;height:auto!important;min-height:0!important}'+
+'body:not(.fs-mode) #tab-accueil>div:first-child>div{padding:12px 20px!important}'+
+'body:not(.fs-mode) #tab-accueil h1{font-size:26px!important;margin-top:0!important}'+
+'body:not(.fs-mode) #home-ecole{margin-top:4px!important}'+
+'body:not(.fs-mode) #home-tiles{grid-template-columns:repeat(3,1fr)!important;gap:10px!important}'+
+'body:not(.fs-mode) .hc{padding:9px 12px 10px;border-top-width:5px;border-radius:12px}'+
+'body:not(.fs-mode) .hc-i{font-size:24px}body:not(.fs-mode) .hc-t{font-size:14px;margin-top:2px}'+
+'body:not(.fs-mode) .hc-d{font-size:11px;margin:2px 0 6px;line-height:1.3}'+
+'body:not(.fs-mode) .hc-s{gap:4px}body:not(.fs-mode) .hc-s button{padding:3px 8px;font-size:10.5px}'+
+'.lvh-ban{display:flex;align-items:stretch;background:#0f172a;color:#fff;border-radius:14px;overflow:hidden;box-shadow:0 2px 6px rgba(0,0,0,.15)}'+
+'.lvh-ban img{width:160px;object-fit:cover;flex:none}.lvh-tx{padding:12px 20px;flex:1}'+
+'.lvh-k{color:#34d399;font-size:11px;font-weight:800;letter-spacing:.3em;margin:0}.lvh-ban h1{font-size:26px;font-weight:900;margin:0;line-height:1.15}'+
+'.lvh-e{color:#cbd5e1;font-size:13px;margin:4px 0 0}.lvh-n{color:#6ee7b7;font-size:12px;margin:2px 0 0}'+
+'#lvh-tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}#lvh-tiles .hc:nth-child(-n+3){grid-column:span 2}#lvh-tiles .hc:nth-child(n+4){grid-column:span 3}'+
+'}'+
+'@media(min-width:1180px){body:not(.fs-mode) #home-tiles{grid-template-columns:repeat(4,1fr)!important}}'+
+'</style>');
+let busy=false;
+function fit(){
+  if(busy)return;busy=true;
+  try{
+    const b=document.body,wide=innerWidth>=900,main=document.querySelector('main'),nav=document.querySelector('#sidebar nav');
+    const homeEl=b.classList.contains('fs-mode')?null:(b.classList.contains('lv-elem')?E('tab-accueil'):(b.classList.contains('lv-home')?E(b.classList.contains('lv-ms')?'tab-ms':'tab-pre'):null));
+    ['tab-accueil','tab-ms','tab-pre'].forEach(id=>{const e=E(id);if(e&&e!==homeEl&&e.style.zoom)e.style.zoom=''});
+    if(!wide||!homeEl||homeEl.classList.contains('hidden')){if(homeEl&&homeEl.style.zoom)homeEl.style.zoom='';if(nav)[E('gm'),E('gm-lv')].forEach(g=>{if(g&&g.style.zoom)g.style.zoom=''});return}
+    const cs=getComputedStyle(main),avail=main.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
+    homeEl.style.zoom='';
+    const need=homeEl.getBoundingClientRect().height;
+    const z=Math.min(1.3,Math.max(.55,Math.floor(avail/need*1000)/1000));
+    if(Math.abs(z-1)>.01)homeEl.style.zoom=z;
+    const g=b.classList.contains('lv-elem')?E('gm'):E('gm-lv');
+    [E('gm'),E('gm-lv')].forEach(x=>{if(x&&x!==g&&x.style.zoom)x.style.zoom=''});
+    if(nav&&g){g.style.zoom='';const ns=getComputedStyle(nav),av=nav.clientHeight-parseFloat(ns.paddingTop)-parseFloat(ns.paddingBottom)-2,gh=g.getBoundingClientRect().height;if(gh>0){const zz=Math.min(1.25,Math.max(.6,Math.floor(av/gh*1000)/1000));if(Math.abs(zz-1)>.01)g.style.zoom=zz}}
+  }catch(e){}finally{busy=false}
+}
+window.sslFit=fit;
+window.addEventListener('resize',()=>setTimeout(fit,60));
+setInterval(fit,600);
+window.addEventListener('load',()=>setTimeout(fit,800));
 })();
 </script>
 </body>
