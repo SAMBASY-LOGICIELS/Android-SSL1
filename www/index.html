@@ -354,6 +354,12 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                                 <option value="CMG">CMG (Classes Multigrades: CI-CP, CE1-CE2...)</option>
                             </select>
                         </div>
+
+                        <div id="cmg-custom-box" class="md:col-span-2 hidden">
+                            <label class="block text-sm font-semibold text-slate-700 mb-1">Combinaisons CMG personnalisées <span class="font-normal text-slate-500">(facultatif)</span></label>
+                            <input type="text" id="param-cmg-custom" onchange="renderClassesList()" autocomplete="off" placeholder="Ex : CI-CP ; CE1-CE2 ; CM1 ; CM2" class="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-emerald-500">
+                            <p class="text-xs text-slate-500 mt-1">Écrivez vos propres combinaisons, séparées par un point-virgule. Une classe seule est possible (ex. CM2). Laissez vide pour la génération automatique.</p>
+                        </div>
                     </div>
 
                     <!-- Listed Configured Classes -->
@@ -382,6 +388,9 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                     <div class="flex flex-wrap items-center gap-3 w-full sm:w-auto">
                         <select id="eleve-filter-classe" onchange="filterElevesByClasse()" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold shadow-sm focus:ring-2 focus:ring-emerald-500">
                         </select>
+                        <button onclick="trierEleves()" class="bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 px-3 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-arrow-down-a-z"></i> Trier
+                        </button>
                         <button onclick="imprimerBaseEleves()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
                             <i class="fa-solid fa-print"></i> Imprimer / PDF
                         </button>
@@ -431,6 +440,9 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                         <p class="text-sm text-slate-500">Registre du corps professoral, impression et export PDF.</p>
                     </div>
                     <div class="flex items-center gap-3">
+                        <button onclick="trierEnseignants()" class="bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 px-3 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-arrow-down-a-z"></i> Trier
+                        </button>
                         <button onclick="imprimerBaseEnseignants()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
                             <i class="fa-solid fa-print"></i> Imprimer / PDF
                         </button>
@@ -1374,11 +1386,23 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
             renderClassesList();
         }
 
+        function parseCmgCustom(txt) {
+            const seen = new Set(), out = [];
+            String(txt || '').split(/[;,\n]+/).forEach(x => {
+                const c = x.replace(/[–—]/g, '-').replace(/\s*([-\/])\s*/g, '$1').replace(/\s+/g, ' ').trim().toUpperCase();
+                if (c && !seen.has(c)) { seen.add(c); out.push(c); }
+            });
+            return out.slice(0, 48);
+        }
+
         function renderClassesList() {
             const nb = parseInt(document.getElementById('param-nb-classes').value) || 6;
             const flux = document.getElementById('param-flux-option').value;
             const container = document.getElementById('classes-chips-container');
             container.innerHTML = '';
+            const cmgBox = document.getElementById('cmg-custom-box'), cmgInput = document.getElementById('param-cmg-custom');
+            if (cmgBox) cmgBox.classList.toggle('hidden', flux !== 'CMG');
+            if (cmgInput) appState.params.cmgCustom = cmgInput.value;
 
             const levels = getLevels(document.getElementById('param-type-ecole').value);
             const n = Math.min(nb, 48);
@@ -1386,9 +1410,14 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
             if (flux === "Double flux") {
                 for (let i = 0; i < n; i++) { const name = levels[i] || `CL${i + 1}`; computedList.push(`${name} - Cohorte A`, `${name} - Cohorte B`); }
             } else if (flux === "CMG") {
-                for (let i = 0; i < n; i += 2) {
-                    const a = levels[i] || `CL${i + 1}`;
-                    computedList.push(i + 1 < n ? `${a}-${levels[i + 1] || `CL${i + 2}`}` : a);
+                const custom = parseCmgCustom(cmgInput ? cmgInput.value : '');
+                if (custom.length) {
+                    computedList = custom;
+                } else {
+                    for (let i = 0; i < n; i += 2) {
+                        const a = levels[i] || `CL${i + 1}`;
+                        computedList.push(i + 1 < n ? `${a}-${levels[i + 1] || `CL${i + 2}`}` : a);
+                    }
                 }
             } else {
                 computedList = buildClassNames(levels, n);
@@ -1417,6 +1446,7 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
             document.getElementById('param-moyenne-passage').value = appState.params.moyennePassage;
             document.getElementById('param-nb-classes').value = appState.params.nbClasses;
             document.getElementById('param-flux-option').value = appState.params.fluxOption;
+            const _ci = document.getElementById('param-cmg-custom'); if (_ci) _ci.value = appState.params.cmgCustom || '';
 
             document.getElementById('header-school-name').textContent = appState.params.nomEcole;
             document.getElementById('header-ia-ief').textContent = `IA ${appState.params.ia.replace('_',' ')} | IEF ${appState.params.ief}`;
@@ -1437,6 +1467,7 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
             appState.params.moyennePassage = parseFloat(document.getElementById('param-moyenne-passage').value) || 5.0;
             appState.params.nbClasses = parseInt(document.getElementById('param-nb-classes').value) || 6;
             appState.params.fluxOption = document.getElementById('param-flux-option').value;
+            appState.params.cmgCustom = (document.getElementById('param-cmg-custom') || {}).value || '';
             appState.params.seuils = {};
             document.querySelectorAll('#seuils-container input').forEach(i => { if (i.value !== '') appState.params.seuils[i.dataset.classe] = parseFloat(i.value); });
 
@@ -1508,6 +1539,47 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
 
         function filterElevesByClasse() {
             renderElevesTable();
+        }
+
+        function trierEleves() {
+            const c = document.getElementById('eleve-filter-classe').value || appState.params.classesList[0];
+            const idx = [];
+            appState.eleves.forEach((e, i) => { if (e.classe === c) idx.push(i); });
+            if (!idx.length) return alert('Aucun élève dans la classe ' + c + '.');
+            const m = prompt('Trier la liste de la classe ' + c + ' par :\n1 = ordre alphabétique (nom, prénoms)\n2 = garçons puis filles (alphabétique)\n3 = filles puis garçons (alphabétique)\n4 = date de naissance (du plus âgé au plus jeune)\n5 = matricule', '1');
+            if (!m) return;
+            if (!['1', '2', '3', '4', '5'].includes(m.trim())) return alert('Choix invalide (1 à 5).');
+            const L = idx.map(i => appState.eleves[i]);
+            const al = (a, b) => ((a.nom || '') + ' ' + (a.prenom || '')).localeCompare((b.nom || '') + ' ' + (b.prenom || ''), 'fr');
+            const sx = f => (a, b) => (a.sexe === b.sexe ? 0 : a.sexe === f ? -1 : 1) || al(a, b);
+            const cmp = { '1': al, '2': sx('M'), '3': sx('F'),
+                '4': (a, b) => (a.dob ? (b.dob ? String(a.dob).localeCompare(String(b.dob)) : -1) : (b.dob ? 1 : 0)) || al(a, b),
+                '5': (a, b) => String(a.matricule || '').localeCompare(String(b.matricule || ''), 'fr', { numeric: true }) }[m.trim()];
+            L.sort(cmp);
+            idx.forEach((i, j) => appState.eleves[i] = L[j]);
+            saveStateToStorage();
+            renderElevesTable();
+        }
+
+        /* Classe tenue d'un enseignant : colonne personnalisée « CLASSE » ou « CLASSE TENUE » de la base enseignants */
+        function ensClasse(t) {
+            if (!t) return '';
+            try {
+                const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+                const col = ((appState.customCols || {}).enseignants || []).find(c => /^classes?( tenues?)?$/.test(norm(c.label)));
+                if (col) {
+                    const v = (((appState.extras || {}).enseignants || {})[t.id] || {})[col.id];
+                    if (v) return String(v).trim();
+                }
+            } catch (e) {}
+            return String(t.classe || t.classeTenue || '').trim();
+        }
+        function ensClasseCol() {
+            return !!((appState.customCols || {}).enseignants || []).find(c => /^classes?( tenues?)?$/.test(String(c.label || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim()));
+        }
+        function ensDeClasse(cls) {
+            const n = x => String(x || '').trim().toUpperCase();
+            return appState.enseignants.find(t => ensClasse(t).split(/[;,]/).some(x => n(x) === n(cls)));
         }
 
         function nextMatricule(classe, excludeId) {
@@ -1972,8 +2044,9 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
             const totalPts = calculateEleveTotalPoints(eleve.id, selectedTrim);
             const rank = stats.ranks[eleve.id] || '#N/A';
 
-            const mainTeacher = appState.enseignants[0] ? `${esc(appState.enseignants[0].prenom)} ${esc(appState.enseignants[0].nom)}` : '#N/A';
-            const teacherGender = appState.enseignants[0] ? appState.enseignants[0].sexe : 'M';
+            const _tc = ensDeClasse(selectedClass) || appState.enseignants[0];
+            const mainTeacher = _tc ? `${esc(_tc.prenom)} ${esc(_tc.nom)}` : '#N/A';
+            const teacherGender = _tc ? _tc.sexe : 'M';
             const teacherTitle = teacherGender === 'F' ? 'LA MAÎTRESSE' : 'LE MAÎTRE';
             const directorTitle = appState.params.sexeDirecteur === 'F' ? 'LA DIRECTRICE' : 'LE DIRECTEUR';
 
@@ -2960,7 +3033,7 @@ function outForm(){const d=DOCS.find(x=>x.id===cur),cl=appState.params.classesLi
 if(d.who==='c'||d.who==='e')h+=`<div><label class="lb">Classe</label><select id="of-classe" class="inp" onchange="outCl()">${d.special?'<option value="">TOUTES</option>':''}${cl.map(c=>`<option>${c}</option>`).join('')}</select></div>`;
 if(d.who==='e')h+=`<div><label class="lb">Élève (base de données)</label><select id="of-pers" class="inp" onchange="outPers()"></select></div>`;
 if(d.who==='t')h+=`<div><label class="lb">Enseignant (base de données)</label><select id="of-pers" class="inp" onchange="outPers()">${appState.enseignants.map(e=>`<option value="${e.id}">${esc(e.nom)} ${esc(e.prenom)}</option>`).join('')||'<option value="">(aucun)</option>'}</select></div>`;
-if(d.who==='e'||d.who==='t'){h+=['prenom:Prénoms','nom:Nom','matricule:Matricule'].concat(d.who==='e'?['classe:Classe','dob:Date de naissance','pob:Lieu de naissance','pere:Parent / tuteur']:['grade:Grade','dob:Date de naissance','pob:Lieu de naissance']).map(x=>{const[k,l]=x.split(':');return `<div><label class="lb">${l}</label><input id="op_${k}" class="inp"></div>`}).join('')}
+if(d.who==='e'||d.who==='t'){h+=['prenom:Prénoms','nom:Nom','matricule:Matricule'].concat(d.who==='e'?['classe:Classe','dob:Date de naissance','pob:Lieu de naissance','pere:Parent / tuteur']:['grade:Grade','classe:Classe tenue','dob:Date de naissance','pob:Lieu de naissance']).map(x=>{const[k,l]=x.split(':');return `<div><label class="lb">${l}</label><input id="op_${k}" class="inp"></div>`}).join('')}
 if(d.carte){h+=`</div><div id="out-cartes" class="mt-3 text-sm"></div><button class="btn p mt-3" onclick="outCartes()">🖨 Imprimer les cartes de la classe</button>`;E('out-form').innerHTML=h;outCl();return}
 h+=d.f.map(f=>`<div class="${f.t==='ta'?'sm:col-span-2':''}"><label class="lb">${f.l}</label>${f.t==='ta'?`<textarea id="of_${f.k}" rows="4" class="inp">${esc(f.v)}</textarea>`:`<input id="of_${f.k}" type="${f.t==='date'?'date':'text'}" value="${esc(f.v)}" class="inp">`}</div>`).join('');
 h+=`</div>${d.eval?'<p class="text-xs text-slate-500 mt-2">Rubriques DIRECTION : '+EV.DIRECTION.join(' ; ')+'<br>Rubriques OPERATIONNEL : '+EV.OPERATIONNEL.join(' ; ')+'</p>':''}<button class="btn p mt-4" onclick="outPrint()">🖨 Imprimer / PDF</button>`;E('out-form').innerHTML=h;if(d.special){E('out-form').insertAdjacentHTML('beforeend','<div id="out-cartes" class="mt-3 text-sm"></div>');outCl()}if(d.who==='e')outCl();else if(d.who==='t')outPers()}
@@ -2983,7 +3056,7 @@ else d.f.forEach(f=>{const x=esc(v[f.k]||'');h+=f.k==='titre'?`<div style="text-
 const th=c=>'<th>'+c+'</th>',tb=(cols,rows)=>`<table class="tbl" style="font-size:11px;width:100%"><thead><tr>${cols.map(th).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`,blank=(n,k)=>Array.from({length:n},(_,i)=>'<tr style="height:26px">'+Array.from({length:k},(_,j)=>'<td>'+(j===0&&k>0&&/^N°$/.test(d.cols[0])?i+1:'')+'</td>').join('')+'</tr>');
 if(d.cols)h+=tb(d.cols,blank(d.rows,d.cols.length));
 if(d.auto==='el'){const l=val('of-classe');h+=tb(['N°','Matricule','Prénoms','Nom','Sexe','Date de naissance','Lieu','Classe'],el.filter(e=>!l||e.classe===l).map((e,i)=>`<tr><td>${i+1}</td><td>${esc(e.matricule)}</td><td>${esc(e.prenom)}</td><td>${esc(e.nom)}</td><td>${e.sexe}</td><td>${fd(e.dob)}</td><td>${esc(e.pob)}</td><td>${esc(e.classe)}</td></tr>`))}
-if(d.auto==='en')h+=tb(['N°','Matricule','Prénoms','Nom','Sexe','Grade','Date de naissance',"Date d'entrée",'Téléphone'],appState.enseignants.map((e,i)=>`<tr><td>${i+1}</td><td>${esc(e.matricule)}</td><td>${esc(e.prenom)}</td><td>${esc(e.nom)}</td><td>${e.sexe}</td><td>${esc(e.grade)}</td><td>${fd(e.dob)}</td><td>${fd(e.dateEntree)}</td><td>${esc(e.tel)}</td></tr>`));
+if(d.auto==='en')h+=tb(['N°','Matricule','Prénoms','Nom','Sexe','Grade'].concat(ensClasseCol()?['Classe tenue']:[],['Date de naissance',"Date d'entrée",'Téléphone']),appState.enseignants.map((e,i)=>`<tr><td>${i+1}</td><td>${esc(e.matricule)}</td><td>${esc(e.prenom)}</td><td>${esc(e.nom)}</td><td>${e.sexe}</td><td>${esc(e.grade)}</td>${ensClasseCol()?'<td>'+esc(ensClasse(e))+'</td>':''}<td>${fd(e.dob)}</td><td>${fd(e.dateEntree)}</td><td>${esc(e.tel)}</td></tr>`));
 if(d.eval){const R=EV[(v.type||'').toUpperCase().startsWith('DIR')?'DIRECTION':'OPERATIONNEL'],ns=[1,2,3,4,5].map(i=>parseFloat(val('of_n'+i))||0);h+=par(`Agent : ${esc(v.grade)} ${esc(v.prenom)} ${esc(v.nom)} — matricule : ${esc(v.matricule)}`)+tb(['Rubrique','Note /20'],R.map((r,i)=>`<tr><td>${r}</td><td>${ns[i]}</td></tr>`).concat(`<tr><td><b>TOTAL /100</b></td><td><b>${ns.reduce((a,b)=>a+b,0)}</b></td></tr>`))}
 pr(`<div class="pz-page">${h}${docFoot('LE DIRECTEUR','',true)}</div>`,d.t+(v.nom?'_'+v.nom:''))};
 
@@ -3012,7 +3085,7 @@ window.absRd=(id,v)=>{const d=tData(aMonth);d.rd[id]=+v||0;E('ts-'+id).textConte
 const mTxt=()=>{const{y,mo}=dim(aMonth);return MN[mo-1].toUpperCase()+' '+y};
 window.absRap=function(){const r=aCalc(aMonth,aCl);pr(`<div class="pz-page">${docHeader('RAPPORT DES ABSENCES — CLASSE '+aCl+' — '+mTxt())}<table class="tbl" style="font-size:12px;width:100%"><tbody><tr><td>Mois concerné</td><td>${mTxt()}</td></tr><tr><td>Effectif</td><td>${r.n}</td></tr><tr><td>Nombre d'absences total</td><td>${r.tot}</td></tr><tr><td>Journées complètes d'absence</td><td>${r.jf}</td></tr><tr><td>Demi-journées d'absence</td><td>${r.half}</td></tr><tr><td>Nombre de présences possibles</td><td>${r.poss}</td></tr><tr><td><b>Taux de présence</b></td><td><b>${r.taux.toFixed(1)} %</b></td></tr></tbody></table>${docFoot('LE DIRECTEUR','',true)}</div>`,'Rapport_absences_'+aCl+'_'+aMonth)};
 window.absRapEcole=function(){let T={n:0,poss:0,tot:0,jf:0,half:0};const rows=appState.params.classesList.map(c=>{const r=aCalc(aMonth,c);for(const k in T)T[k]+=r[k];return `<tr><td>${c}</td><td>${r.n}</td><td>${r.poss}</td><td>${r.tot}</td><td>${r.jf}</td><td>${r.half}</td><td>${r.taux.toFixed(1)} %</td></tr>`});pr(`<div class="pz-page">${docHeader("RAPPORT DES ABSENCES DE L'ÉCOLE — "+mTxt())}<table class="tbl" style="font-size:12px;width:100%"><thead><tr><th>Classe</th><th>Effectif</th><th>Présences possibles</th><th>Absences</th><th>Journées</th><th>Demi-journées</th><th>Taux de présence</th></tr></thead><tbody>${rows.join('')}<tr><td><b>TOTAL</b></td><td><b>${T.n}</b></td><td><b>${T.poss}</b></td><td><b>${T.tot}</b></td><td><b>${T.jf}</b></td><td><b>${T.half}</b></td><td><b>${T.poss?(100-T.tot/T.poss*100).toFixed(1):0} %</b></td></tr></tbody></table>${docFoot('LE DIRECTEUR','',true)}</div>`,'Rapport_absences_ecole_'+aMonth)};
-window.absRapT=function(){const d=tData(aMonth);let L=0,R=0;const rows=appState.enseignants.map(e=>{const a=d.mk[e.id]||[],j=a.filter(x=>x==='J').length,dj=a.filter(x=>x==='D').length,l=tLost(d,e.id),r=d.rd[e.id]||0;L+=l;R+=r;return `<tr><td>${esc(e.prenom)} ${esc(e.nom)}</td><td>${j}</td><td>${dj}</td><td>${l}</td><td>${r}</td><td>${r-l}</td></tr>`});pr(`<div class="pz-page">${docHeader('RAPPORT DES ABSENCES DES ENSEIGNANTS — '+mTxt())}<table class="tbl" style="font-size:12px;width:100%"><thead><tr><th>Enseignant</th><th>Journées (7 h)</th><th>Demi-journées (5 h)</th><th>Heures perdues</th><th>Heures rendues</th><th>Solde</th></tr></thead><tbody>${rows.join('')}<tr><td><b>TOTAL</b></td><td></td><td></td><td><b>${L}</b></td><td><b>${R}</b></td><td><b>${R-L}</b></td></tr></tbody></table><p style="font-size:11px">Les heures perdues sont à comptabiliser dans le Quantum horaire.</p>${docFoot('LE DIRECTEUR','',true)}</div>`,'Rapport_absences_enseignants_'+aMonth)};
+window.absRapT=function(){const d=tData(aMonth);let L=0,R=0;const rows=appState.enseignants.map(e=>{const a=d.mk[e.id]||[],j=a.filter(x=>x==='J').length,dj=a.filter(x=>x==='D').length,l=tLost(d,e.id),r=d.rd[e.id]||0;L+=l;R+=r;return `<tr><td>${esc(e.prenom)} ${esc(e.nom)}</td>${ensClasseCol()?'<td>'+esc(ensClasse(e))+'</td>':''}<td>${j}</td><td>${dj}</td><td>${l}</td><td>${r}</td><td>${r-l}</td></tr>`});pr(`<div class="pz-page">${docHeader('RAPPORT DES ABSENCES DES ENSEIGNANTS — '+mTxt())}<table class="tbl" style="font-size:12px;width:100%"><thead><tr><th>Enseignant</th>${ensClasseCol()?'<th>Classe tenue</th>':''}<th>Journées (7 h)</th><th>Demi-journées (5 h)</th><th>Heures perdues</th><th>Heures rendues</th><th>Solde</th></tr></thead><tbody>${rows.join('')}<tr><td><b>TOTAL</b></td>${ensClasseCol()?'<td></td>':''}<td></td><td></td><td><b>${L}</b></td><td><b>${R}</b></td><td><b>${R-L}</b></td></tr></tbody></table><p style="font-size:11px">Les heures perdues sont à comptabiliser dans le Quantum horaire.</p>${docFoot('LE DIRECTEUR','',true)}</div>`,'Rapport_absences_enseignants_'+aMonth)};
 
 /* ================= CORRECTIONS (CORRECTION2.docx) ================= */
 const OPT=['obs','matens','hr','jr','mere','eg','ef','sig1','sig2','sig3'];
@@ -3050,7 +3123,7 @@ if(!h)return alert("Aucun résultat : saisissez d'abord les notes.");printLand(h
 const _ocl=window.outCl;
 window.outCl=function(){const d=DOCS.find(x=>x.id===cur);if(d.special==='badgens'||d.special==='attrecens'){const id=val('of-pers'),ph=(appState.photos||{})[id];if(E('out-cartes'))E('out-cartes').innerHTML=`<div class="flex items-center gap-3"><div class="w-12 h-14 bg-slate-100 flex-none">${ph?`<img src="${ph}" class="w-12 h-14 object-cover">`:''}</div><label class="btn cursor-pointer">📷 Photo de l'enseignant<input type="file" accept="image/*" class="hidden" onchange="cartePhoto('${id}',this)"></label></div>`;return}return _ocl()};
 const _opers=window.outPers;
-window.outPers=function(){_opers();const d=DOCS.find(x=>x.id===cur);if(d.who==='t'){const x=appState.enseignants.find(y=>y.id===val('of-pers'))||{};if(E('of_anc'))E('of_anc').value=anc(x.dateEntree)}if(d.who==='e'&&E('of_mere')){const x=appState.eleves.find(y=>y.id===val('of-pers'))||{};E('of_mere').value=x.mere||''}if(d.special&&d.who==='t')outCl()};
+window.outPers=function(){_opers();const d=DOCS.find(x=>x.id===cur);if(d.who==='t'){const x=appState.enseignants.find(y=>y.id===val('of-pers'))||{},ct=ensClasse(x);if(E('of_anc'))E('of_anc').value=anc(x.dateEntree);if(E('op_classe'))E('op_classe').value=ct;['of_ct','of_cl'].forEach(k=>{if(E(k))E(k).value=ct})}if(d.who==='e'&&E('of_mere')){const x=appState.eleves.find(y=>y.id===val('of-pers'))||{};E('of_mere').value=x.mere||''}if(d.special&&d.who==='t')outCl()};
 function autAbs(){const p=appState.params,c=val('of_cl'),es=appState.eleves.filter(e=>e.classe===c),g=+val('of_eg')||es.filter(e=>e.sexe==='M').length,f=+val('of_ef')||es.filter(e=>e.sexe==='F').length,v=k=>esc(val('op_'+k)),o=k=>esc(k.startsWith('d')?fd(val('of_'+k)):val('of_'+k));
 const par=t=>`<p style="font-size:13px;line-height:1.9;margin:8px 0;text-align:justify">${t}</p>`;
 let h=docHeader("AUTORISATION D'ABSENCE")+`<div style="font-size:13px;line-height:2;margin:8px 0;border:1px solid #999;padding:6px 10px"><b>PRÉNOM :</b> ${v('prenom')} &nbsp;&nbsp; <b>NOM :</b> ${v('nom')} &nbsp;&nbsp; <b>MATRICULE :</b> ${v('matricule')}<br><b>GRADE :</b> ${v('grade')} &nbsp;&nbsp; <b>CLASSE TENUE :</b> ${esc(c)}<br><b>EFFECTIF CLASSE :</b> ${g} garçon(s), ${f} fille(s), total : ${g+f}<br><b>MOTIF :</b> ${o('motif')}</div>`;
@@ -3135,9 +3208,9 @@ pr(`<div class="pz-page">${esHead(m,e,'MEILLEUR ÉLÈVE PAR DOMAINE')}${tbl(['Do
 window.esPrix=function(m){const e=esCur(m),rs=esRk(e);if(!rs.length)return alert('Aucune note saisie.');const rg=parseInt(prompt('Rang du lauréat à récompenser ?','1'))||1,r=rs.find(x=>x.rang===rg)||rs[rg-1];if(!r)return;const px=prompt('Intitulé du prix','Premier prix de l\'essai');if(!px)return;const p=appState.params;pr(`<div class="pz-page">${docHeader('ATTESTATION DE PRIX')}<p style="font-size:14px;line-height:2;margin:30px 0;text-align:justify">Le Directeur de ${esc(p.nomEcole)} décerne le « ${esc(px)} » à l'élève <b>${esc(r.k.prenom)} ${esc(r.k.nom)}</b> (${esc(r.k.classe)}), classé(e) ${r.rang}${r.rang===1?'er':'e'} à l'essai n° ${e.num} avec une moyenne de ${r.moy.toFixed(2)}/10, en reconnaissance de son mérite.</p>${docFoot('LE DIRECTEUR','',true)}</div>`,'Attestation_prix_'+r.k.nom)};
 
 /* --- PARAMÈTRES : classes selon le type, abréviation du nom, bouton PRO --- */
-E('param-nb-classes').parentElement.insertAdjacentHTML('afterend','<div class="sm:col-span-2 text-sm space-y-1"><label class="block"><input type="checkbox" id="param-pre" onchange="onTypeEcoleChange()"> Ajouter les classes préscolaires (Crèche, PS, MS, GS)</label><label class="block"><input type="checkbox" id="param-elem" onchange="onTypeEcoleChange()"> DAARA MODERNE : ajouter les classes élémentaires (CI à CM2)</label></div>');
+E('param-nb-classes').parentElement.insertAdjacentHTML('afterend','<div class="sm:col-span-2 text-sm space-y-1"><label class="block"><input type="checkbox" id="param-elem" onchange="onTypeEcoleChange()"> DAARA MODERNE : ajouter les classes élémentaires (CI à CM2)</label></div>');
 const _gl=window.getLevels,ck=id=>E(id)&&E(id).checked;
-window.getLevels=function(t){const T=(t||'').toUpperCase();let L;if(T.includes('DAARA')){L=[];for(let a=1;a<=3;a++)for(let n=1;n<=4;n++)L.push('Etape'+a+'-Niv'+n);if(ck('param-elem'))L=L.concat(['CI','CP','CE1','CE2','CM1','CM2'])}else L=_gl(t);if(ck('param-pre')&&!T.includes('MATERNELLE')&&!T.includes('PRÉSCOLAIRE'))L=['Crèche','PS','MS','GS'].concat(L);return L};
+window.getLevels=function(t){const T=(t||'').toUpperCase();let L;if(T.includes('DAARA')){L=[];for(let a=1;a<=3;a++)for(let n=1;n<=4;n++)L.push('Etape'+a+'-Niv'+n);if(ck('param-elem'))L=L.concat(['CI','CP','CE1','CE2','CM1','CM2'])}else L=_gl(t);return L};
 const AB=[['ÉCOLE ÉLÉMENTAIRE','EE'],['ÉCOLE FRANCO ARABE','EFA'],['ÉCOLE MATERNELLE','EM'],["ÉCOLE D'APPLICATION",'EA']],_sp=window.saveParams;
 window.saveParams=function(e){_sp(e);const p=appState.params;if(p.nomEcole&&p.nomEcole.length>30){const a=AB.find(x=>p.nomEcole.toUpperCase().startsWith(x[0]));if(a){p.nomEcole=a[1]+p.nomEcole.slice(a[0].length);saveStateToStorage()}}};
 document.querySelector('input[onchange^="uploadImage"]').closest('div.bg-emerald-50').style.display='none';
@@ -3321,7 +3394,7 @@ const o=E('rb-modal');if(o)o.remove();
 document.body.insertAdjacentHTML('beforeend',`<div id="rb-modal" class="no-print" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px"><div class="card" style="max-width:600px;width:100%;max-height:90vh;overflow:auto"><h3 class="font-bold mb-1">🔁 REMBOURSEMENT — ${esc(e.prenom)} ${esc(e.nom)}</h3><p class="text-sm mb-2">Heures perdues : <b>${lo}</b> • Rendues : <b class="text-emerald-700">${ret}</b> • Reste dû : <b class="${due?'text-red-600':'text-emerald-700'}">${due}</b></p><table class="tbl" style="font-size:12px"><thead><tr><th>Date</th><th>Heures dues</th><th>Heures rendues</th><th>Reste</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="grid grid-cols-3 gap-2 mt-3"><div><label class="lb">Date</label><input type="date" id="rb-d" class="inp" value="${today()}"></div><div><label class="lb">Heures dues</label><input id="rb-due" class="inp" value="${due}" readonly></div><div><label class="lb">Heures rendues</label><input type="number" id="rb-h" min="0" max="${due}" step="0.5" class="inp"></div></div><div class="flex flex-wrap gap-2 justify-end mt-3"><button type="button" class="btn g" onclick="absRbAdd('${id}')">✔ Valider le remboursement</button><button type="button" class="btn" onclick="absRbPrint('${id}')">🖨 Imprimer l'état</button><button type="button" class="btn l" onclick="document.getElementById('rb-modal').remove()">Fermer</button></div></div></div>`)};
 window.absRbAdd=function(id){const d=tD(),h=parseFloat(V('rb-h').replace(',','.')),due=Math.max(0,lost(d,id)-sumRb(d,id));if(!h||h<=0)return alert("Indiquez le nombre d'heures rendues.");if(h>due)return alert('Les heures rendues dépassent les heures dues ('+due+' h).');d.rb=d.rb||{};(d.rb[id]=d.rb[id]||[]).push({date:V('rb-d'),due,h});d.rd[id]=sumRb(d,id);S();window.absRender();window.absRb(id)};
 window.absRbDel=function(id,i){const d=tD();((d.rb||{})[id]||[]).splice(i,1);d.rd[id]=sumRb(d,id);S();window.absRender();window.absRb(id)};
-window.absRbPrint=function(id){const e=appState.enseignants.find(x=>x.id===id),d=tD(),L=(d.rb||{})[id]||[],lo=lost(d,id);let cum=0;pr(`<div class="pz-page">${docHeader('ÉTAT DE REMBOURSEMENT DES HEURES — '+esc(e.prenom+' '+e.nom)+' — '+absM())}<p style="font-size:13px">Heures perdues : <b>${lo}</b> — Heures rendues : <b>${sumRb(d,id)}</b> — Reste dû : <b>${Math.max(0,lo-sumRb(d,id))}</b></p><table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>Date</th><th>Heures dues</th><th>Heures rendues</th><th>Reste</th></tr></thead><tbody>${L.map(x=>{const av=Math.max(0,lo-cum);cum+=+x.h||0;return `<tr><td>${esc(fd(x.date))}</td><td>${av}</td><td>${x.h}</td><td>${Math.max(0,lo-cum)}</td></tr>`}).join('')}</tbody></table>${docFoot('LE DIRECTEUR','',true)}</div>`,'Remboursement_'+e.nom)};
+window.absRbPrint=function(id){const e=appState.enseignants.find(x=>x.id===id),d=tD(),L=(d.rb||{})[id]||[],lo=lost(d,id);let cum=0;pr(`<div class="pz-page">${docHeader('ÉTAT DE REMBOURSEMENT DES HEURES — '+esc(e.prenom+' '+e.nom)+' — '+absM())}${ensClasse(e)?'<p style="font-size:13px">Classe tenue : <b>'+esc(ensClasse(e))+'</b></p>':''}<p style="font-size:13px">Heures perdues : <b>${lo}</b> — Heures rendues : <b>${sumRb(d,id)}</b> — Reste dû : <b>${Math.max(0,lo-sumRb(d,id))}</b></p><table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>Date</th><th>Heures dues</th><th>Heures rendues</th><th>Reste</th></tr></thead><tbody>${L.map(x=>{const av=Math.max(0,lo-cum);cum+=+x.h||0;return `<tr><td>${esc(fd(x.date))}</td><td>${av}</td><td>${x.h}</td><td>${Math.max(0,lo-cum)}</td></tr>`}).join('')}</tbody></table>${docFoot('LE DIRECTEUR','',true)}</div>`,'Remboursement_'+e.nom)};
 
 /* ===== 4. DÉCHARGE et ATTESTATION DE PRISE DE SERVICE (nouveaux modèles) ===== */
 let CUR='affdir';const _os=window.outSel;window.outSel=id=>{CUR=id;_os(id)};
@@ -3329,12 +3402,12 @@ const _or=window.outRender;window.outRender=function(){_or();custom()};
 const fld=(id,l,v='',t='text')=>`<div><label class="lb">${l}</label><input id="${id}" type="${t}" value="${esc(v)}" class="inp"></div>`;
 function custom(){const f=E('out-form');if(!f)return;
 if(CUR==='decharge')f.innerHTML=`<h3 class="font-bold text-lg mb-3">Décharge</h3><div class="grid sm:grid-cols-2 gap-3">${fld('dc-nom','Je soussigné M. / Mme / Mlle')}${fld('dc-cni',"Pièce d'identité nationale ou PC n°")}${fld('dc-tel','N° de téléphone')}${fld('dc-obj','Atteste avoir reçu la somme ou autre')}${fld('dc-mains','Des mains de M. / Mme / Mlle')}${fld('dc-motif','Motif de la décharge')}${fld('dc-lieu','Fait à','Kaffrine')}${fld('dc-date','Le',today(),'date')}</div><button type="button" class="btn mt-4" onclick="dechargePrint()">🖨 Imprimer / PDF</button>`;
-if(CUR==='attps'){const e0=appState.enseignants[0]||{};f.innerHTML=`<h3 class="font-bold text-lg mb-3">Attestation de prise de service</h3><div class="grid sm:grid-cols-2 gap-3"><div><label class="lb">Enseignant (base de données)</label><select id="ap-ens" class="inp" onchange="apFill()">${ensOpt()}</select></div>${fld('ap-grade','Grade',e0.grade||'')}${fld('ap-mat','Matricule',e0.matricule||'')}${fld('ap-qual','En qualité de','Adjoint')}${fld('ap-os','Par ordre de service numéro')}${fld('ap-dos','En date du','','date')}${fld('ap-prise','A effectivement pris service le','','date')}${fld('ap-lieu','Fait à','Kaffrine')}${fld('ap-fait','Fait le (date et heure)',nowL(),'datetime-local')}</div><button type="button" class="btn mt-4" onclick="apPrint()">🖨 Imprimer / PDF</button>`}}
-window.apFill=function(){const e=appState.enseignants.find(x=>x.id===V('ap-ens'))||{};E('ap-grade').value=e.grade||'';E('ap-mat').value=e.matricule||''};
+if(CUR==='attps'){const e0=appState.enseignants[0]||{};f.innerHTML=`<h3 class="font-bold text-lg mb-3">Attestation de prise de service</h3><div class="grid sm:grid-cols-2 gap-3"><div><label class="lb">Enseignant (base de données)</label><select id="ap-ens" class="inp" onchange="apFill()">${ensOpt()}</select></div>${fld('ap-grade','Grade',e0.grade||'')}${fld('ap-mat','Matricule',e0.matricule||'')}${fld('ap-cl','Classe tenue',ensClasse(e0))}${fld('ap-qual','En qualité de','Adjoint')}${fld('ap-os','Par ordre de service numéro')}${fld('ap-dos','En date du','','date')}${fld('ap-prise','A effectivement pris service le','','date')}${fld('ap-lieu','Fait à','Kaffrine')}${fld('ap-fait','Fait le (date et heure)',nowL(),'datetime-local')}</div><button type="button" class="btn mt-4" onclick="apPrint()">🖨 Imprimer / PDF</button>`}}
+window.apFill=function(){const e=appState.enseignants.find(x=>x.id===V('ap-ens'))||{};E('ap-grade').value=e.grade||'';E('ap-mat').value=e.matricule||'';if(E('ap-cl'))E('ap-cl').value=ensClasse(e)};
 window.dechargePrint=function(){const L=(a,v)=>`<p style="font-size:14px;line-height:2.2;margin:2px 0">${a} : ${dots(v)}</p>`;
 pr(`<div class="pz-page">${docHeader('DÉCHARGE')}<div style="margin:24px 10px">${L('Je soussigné M. / Mme / Mlle',V('dc-nom'))}${L("Pièce d'identité Nationale ou PC n°",V('dc-cni'))}${L('N° de téléphone',V('dc-tel'))}${L('Atteste avoir reçu la somme ou autre',V('dc-obj'))}${L('Des Mains de M. / Mme / Mlle',V('dc-mains'))}${L('Motif de la décharge',V('dc-motif'))}<p style="font-size:14px;margin:28px 0 0 40px">Fait à ${dots(V('dc-lieu'),10)} le : ${dots(fd(V('dc-date')),14)}</p><p style="text-align:right;font-size:14px;font-weight:700;margin:20px 60px 0 0"><u>L'intéressé</u></p></div></div>`,'Decharge_'+V('dc-nom'))};
 window.apPrint=function(){const e=appState.enseignants.find(x=>x.id===V('ap-ens'))||{},F=e.sexe==='F',nm=((e.prenom||'')+' '+(e.nom||'')).trim(),ec=esc(P().nomEcole).toUpperCase(),dt=V('ap-fait'),fait=dt?fd(dt.slice(0,10))+' '+dt.slice(11,16):fd(today()),par=t=>`<p style="font-size:14px;line-height:2.2;margin:6px 0;text-align:justify">${t}</p>`;
-pr(`<div class="pz-page">${docHeader('ATTESTATION DE PRISE DE SERVICE')}<div style="margin:20px 6px">${par(`Je soussigné ${P().sexeDirecteur==='F'?'Mme':'M.'} <b>${esc(P().nomDirecteur)}</b>, ${dirT()} DE ${ec}, certifie que ${F?'la nommée':'le nommé'} : <b>${esc(nm)}</b>`)}${par(`Grade : ${dots(V('ap-grade'),8)} &nbsp;&nbsp; Matricule : ${dots(V('ap-mat'),8)}`)}${par(`${F?'mutée':'muté'} à : <b>${ec}</b> &nbsp; en qualité de : ${dots(V('ap-qual'),8)}`)}${par(`par ordre de service numéro : ${dots(V('ap-os'),10)} en date du ${dots(fd(V('ap-dos')),10)} a effectivement pris service le : ${dots(fd(V('ap-prise')),10)}`)}${par("En foi de quoi, ce présent certificat lui est délivré pour servir et valoir ce que de droit.")}<p style="font-size:14px;margin:20px 0">Fait à ${dots(V('ap-lieu'),10)} le : <b>${fait}</b></p></div>${docFoot('LE DIRECTEUR','',true)}</div>`,'Attestation_prise_service_'+nm)};
+pr(`<div class="pz-page">${docHeader('ATTESTATION DE PRISE DE SERVICE')}<div style="margin:20px 6px">${par(`Je soussigné ${P().sexeDirecteur==='F'?'Mme':'M.'} <b>${esc(P().nomDirecteur)}</b>, ${dirT()} DE ${ec}, certifie que ${F?'la nommée':'le nommé'} : <b>${esc(nm)}</b>`)}${par(`Grade : ${dots(V('ap-grade'),8)} &nbsp;&nbsp; Matricule : ${dots(V('ap-mat'),8)}${V('ap-cl')?' &nbsp;&nbsp; Classe tenue : '+esc(V('ap-cl')):''}`)}${par(`${F?'mutée':'muté'} à : <b>${ec}</b> &nbsp; en qualité de : ${dots(V('ap-qual'),8)}`)}${par(`par ordre de service numéro : ${dots(V('ap-os'),10)} en date du ${dots(fd(V('ap-dos')),10)} a effectivement pris service le : ${dots(fd(V('ap-prise')),10)}`)}${par("En foi de quoi, ce présent certificat lui est délivré pour servir et valoir ce que de droit.")}<p style="font-size:14px;margin:20px 0">Fait à ${dots(V('ap-lieu'),10)} le : <b>${fait}</b></p></div>${docFoot('LE DIRECTEUR','',true)}</div>`,'Attestation_prise_service_'+nm)};
 
 /* ===== 5. PRIX AVEC ATTESTATION : paysage, décors ===== */
 window.esPrix=function(m){const e=esCur(m),rs=esCalc(e).filter(r=>r.comp).sort((a,b)=>b.moy-a.moy);if(!rs.length)return alert('Aucune note saisie.');const rg=parseInt(prompt('Rang du lauréat à récompenser ?','1'))||1,r=rs.find(x=>x.rang===rg)||rs[rg-1];if(!r)return;const px=prompt("Intitulé du prix","Premier prix de l'essai");if(!px)return;const p=P(),m2=M(),c1='#7c2d12',c2='#ca8a04';
@@ -3665,7 +3738,7 @@ if(key==='pv'){const h=en.filter(e=>e.sexe==='M').length,f=en.filter(e=>e.sexe==
 en.slice(0,10).forEach((e,i)=>{o['p_no_'+(i+1)]=i+1;o['p_prenoms_'+(i+1)]=e.prenom;o['p_noms_'+(i+1)]=e.nom;o['p_ecole_'+(i+1)]=P().nomEcole||''})}
 if(key==='cmg'){o.date=fdt(new Date().toISOString().slice(0,10));o.lieu=(appState.fin||{}).lieu||'';const cs=cl.filter(c=>/[-\/]/.test(c));let G=0,F=0;cs.slice(0,4).forEach((c,i)=>{const es=el.filter(e=>e.classe===c),g=es.filter(e=>e.sexe==='M').length,f=es.filter(e=>e.sexe==='F').length;G+=g;F+=f;o['cmg_classe_'+(i+1)]=c;o['cmg_niveaux_'+(i+1)]=c.split(/[-\/]/).join(' + ');o['cmg_g_'+(i+1)]=g;o['cmg_f_'+(i+1)]=f;o['cmg_t_'+(i+1)]=g+f});o.cmg_g_total=G;o.cmg_f_total=F;o.cmg_t_total=G+F}
 if(key==='cls'){o.classe=ctx.classe||''}
-if(key==='dirc'||key==='adj'){const a=en[+ctx.agent];if(a){o.prenoms=a.prenom||'';o.nom=a.nom||'';o.matricule=a.matricule||'';o.grade=a.grade||'';o.date_lieu_naissance=[fdt(a.dob),a.pob].filter(Boolean).join(' à ');o.adresse_civile=a.adresse||'';o.date_entree_fp=fdt(a.dateEntree)}o.annee=P().anneeScolaire||'';o.chef_service=key==='adj'?(P().nomDirecteur||''):''}
+if(key==='dirc'||key==='adj'){const a=en[+ctx.agent];if(a){o.prenoms=a.prenom||'';o.nom=a.nom||'';o.matricule=a.matricule||'';o.grade=a.grade||'';o.classe_tenue=ensClasse(a);o.classe=ensClasse(a);o.date_lieu_naissance=[fdt(a.dob),a.pob].filter(Boolean).join(' à ');o.adresse_civile=a.adresse||'';o.date_entree_fp=fdt(a.dateEntree)}o.annee=P().anneeScolaire||'';o.chef_service=key==='adj'?(P().nomDirecteur||''):''}
 if(key==='fin'){o.lieu=(appState.fin||{}).lieu||''}
 return o}
 function age(d){if(!d)return'';const b=new Date(d);if(isNaN(b))return'';const n=new Date();let a=n.getFullYear()-b.getFullYear();if(n<new Date(n.getFullYear(),b.getMonth(),b.getDate()))a--;return a}
@@ -5709,19 +5782,22 @@ function classSelect(){
   const m=M().classes,GL={moyen:'Moyen',secondaire:'Secondaire',presco:'Préscolaire'},opt=a=>a.map(c=>'<option'+(c===selClasse?' selected':'')+'>'+esc(c)+'</option>').join(''),og=(t,a)=>a.length?'<optgroup label="'+t+'">'+opt(a)+'</optgroup>':'';
   return '<select class="ms-in" id="ms-sel" style="width:auto;font-weight:700">'+L().groups.map(g=>L().groups.length>1?og(GL[g],m[g]):opt(m[g])).join('')+'</select>';
 }
+let msTri='1';
+function msCmp(){const sx=f=>(a,b)=>(a.sexe===b.sexe?0:a.sexe===f?-1:1)||byName(a,b);return {'1':byName,'2':sx('M'),'3':sx('F'),'4':(a,b)=>(a.dob?(b.dob?String(a.dob).localeCompare(String(b.dob)):-1):(b.dob?1:0))||byName(a,b),'5':(a,b)=>String(a.matricule||'').localeCompare(String(b.matricule||''),'fr',{numeric:true})}[msTri]||byName}
+function msAskTri(redo){const m=prompt('Trier la liste par :\n1 = ordre alphabétique\n2 = garçons puis filles\n3 = filles puis garçons\n4 = date de naissance\n5 = matricule',msTri);if(!m)return;if(!['1','2','3','4','5'].includes(m.trim()))return alert('Choix invalide (1 à 5).');msTri=m.trim();redo()}
 function renderEleves(s){
   const cl=allCls();
   if(!cl.length){s.innerHTML=head('Base de données des élèves')+'<div class="ms-card">Activez d\'abord les classes (Paramètres › Activation des classes).<div style="margin-top:8px"><button class="ms-b" id="ms-gc">Activer les classes</button></div></div>';wireBack(s);E('ms-gc').onclick=()=>{view='classes';renderMS()};return}
   if(cl.indexOf(selClasse)<0)selClasse=cl[0];
-  const cols=M().cols.eleves,lv=lv2Has(selClasse),list=M().eleves.filter(e=>e.classe===selClasse).sort(byName);
+  const cols=M().cols.eleves,lv=lv2Has(selClasse),list=M().eleves.filter(e=>e.classe===selClasse).sort(msCmp());
   s.innerHTML=head('Base de données des élèves',classSelect())+
-  '<div style="display:flex;flex-wrap:wrap;gap:6px"><button class="ms-b" id="ms-add">＋ Ajouter un élève</button><button class="ms-b o" id="ms-abs">🗓️ Absences et retards</button><button class="ms-b b" id="ms-col">＋ Colonnes</button>'+(LVL==='pre'?'':'<button class="ms-b s" id="ms-lv">LV2</button>')+'<button class="ms-b s" id="ms-pr">🖨️ Imprimer / PDF</button></div>'+
+  '<div style="display:flex;flex-wrap:wrap;gap:6px"><button class="ms-b" id="ms-add">＋ Ajouter un élève</button><button class="ms-b o" id="ms-abs">🗓️ Absences et retards</button><button class="ms-b b" id="ms-col">＋ Colonnes</button>'+(LVL==='pre'?'':'<button class="ms-b s" id="ms-lv">LV2</button>')+'<button class="ms-b s" id="ms-tri">↕ Trier</button><button class="ms-b s" id="ms-pr">🖨️ Imprimer / PDF</button></div>'+
   '<div class="ms-card" style="padding:0;overflow-x:auto"><div style="padding:10px 14px;font-size:12px;color:#64748b">'+esc(selClasse)+' : <b>'+list.length+'</b> élève(s) · total '+esc(L().short)+' : '+M().eleves.length+'</div><table class="ms-t"><thead><tr><th>Matricule</th><th>Prénom(s)</th><th>Nom</th><th>Sexe</th><th>Classe doublée</th><th>Né(e) le</th><th>Lieu</th><th>EPS</th>'+(lv?'<th>LV2</th>':'')+cols.map(c=>'<th>'+esc(c.label)+' <button class="ms-x" data-xc="'+esc(c.id)+'" title="Supprimer la colonne">✕</button></th>').join('')+'<th></th></tr></thead><tbody>'+
   (list.length?list.map(e=>'<tr><td style="font-family:monospace;color:#047857">'+esc(e.matricule)+'</td><td>'+esc(e.prenom)+'</td><td><b>'+esc(e.nom)+'</b></td><td>'+esc(e.sexe)+'</td><td>'+esc(e.double||'Non')+'</td><td>'+esc(fmtD(e.dob))+'</td><td>'+esc(e.pob)+'</td><td>'+(e.apte==='Inapte'?'<span style="color:#b91c1c;font-weight:700">Inapte</span>':'Apte')+'</td>'+(lv?'<td>'+esc(e.lv2||'—')+'</td>':'')+cols.map(c=>'<td>'+esc(fmtC((e.extra||{})[c.id],c))+'</td>').join('')+'<td style="white-space:nowrap"><button class="ms-b s sm" data-ed="'+esc(e.id)+'">✏️</button> <button class="ms-b r sm" data-rm="'+esc(e.id)+'">🗑️</button></td></tr>').join(''):'<tr><td colspan="'+(10+cols.length)+'" style="text-align:center;color:#94a3b8;font-style:italic;padding:16px">Aucun élève dans '+esc(selClasse)+'.</td></tr>')+
   '</tbody></table></div>';
   wireBack(s);
   E('ms-sel').onchange=()=>{selClasse=E('ms-sel').value;renderEleves(s)};
-  E('ms-add').onclick=()=>openEleve(null);wireXC(s,'eleves',()=>renderEleves(s));
+  E('ms-add').onclick=()=>openEleve(null);E('ms-tri').onclick=()=>msAskTri(()=>renderEleves(s));wireXC(s,'eleves',()=>renderEleves(s));
   E('ms-abs').onclick=()=>{view='absences';renderMS()};
   E('ms-col').onclick=()=>openCols(()=>M().cols.eleves,'Base élèves — '+L().name,()=>renderMS(),id=>M().eleves.forEach(e=>{if(e.extra)delete e.extra[id]}));
   if(E('ms-lv'))E('ms-lv').onclick=openLV2;
@@ -5801,13 +5877,13 @@ function renderAbs(s){
 
 /* --- BASE DE DONNÉES PROFESSEURS (identique à l'élémentaire) --- */
 function renderProfs(s){
-  const cols=M().cols.enseignants,list=M().enseignants.slice().sort(byName);
+  const cols=M().cols.enseignants,list=M().enseignants.slice().sort(msCmp());
   s.innerHTML=head('Base de données des professeurs')+
-  '<div style="display:flex;flex-wrap:wrap;gap:6px"><button class="ms-b" id="ms-pa">＋ Nouveau professeur</button><button class="ms-b b" id="ms-pc">＋ Colonnes</button><button class="ms-b s" id="ms-pi">Reprendre ceux de l\'élémentaire</button><button class="ms-b s" id="ms-pp">🖨️ Imprimer / PDF</button></div>'+
+  '<div style="display:flex;flex-wrap:wrap;gap:6px"><button class="ms-b" id="ms-pa">＋ Nouveau professeur</button><button class="ms-b b" id="ms-pc">＋ Colonnes</button><button class="ms-b s" id="ms-pi">Reprendre ceux de l\'élémentaire</button><button class="ms-b s" id="ms-ptri">↕ Trier</button><button class="ms-b s" id="ms-pp">🖨️ Imprimer / PDF</button></div>'+
   '<div class="ms-card" style="padding:0;overflow-x:auto"><div style="padding:10px 14px;font-size:12px;color:#64748b"><b>'+list.length+'</b> professeur(s)</div><table class="ms-t"><thead><tr><th>Matricule</th><th>Prénom &amp; Nom</th><th>Sexe</th><th>Grade</th><th>Date / Lieu Nais.</th><th>Téléphone</th><th>Entrée en service</th>'+cols.map(c=>'<th>'+esc(c.label)+' <button class="ms-x" data-xc="'+esc(c.id)+'" title="Supprimer la colonne">✕</button></th>').join('')+'<th></th></tr></thead><tbody>'+
   (list.length?list.map(t=>'<tr><td style="font-family:monospace;color:#047857">'+esc(t.matricule)+'</td><td><b>'+esc(t.prenom)+' '+esc(t.nom)+'</b></td><td>'+esc(t.sexe)+'</td><td>'+esc(t.grade||'-')+'</td><td>'+esc(fmtD(t.dob)||'-')+' à '+esc(t.pob||'-')+'</td><td style="font-family:monospace">'+esc(t.tel||'-')+'</td><td>'+esc(fmtD(t.dateEntree)||'-')+'</td>'+cols.map(c=>'<td>'+esc(fmtC((t.extra||{})[c.id],c))+'</td>').join('')+'<td style="white-space:nowrap"><button class="ms-b s sm" data-ed="'+esc(t.id)+'">✏️</button> <button class="ms-b r sm" data-rm="'+esc(t.id)+'">🗑️</button></td></tr>').join(''):'<tr><td colspan="'+(8+cols.length)+'" style="padding:16px;text-align:center;color:#94a3b8;font-style:italic">Aucun professeur enregistré.</td></tr>')+'</tbody></table></div>';
   wireBack(s);
-  E('ms-pa').onclick=()=>openProf(null);wireXC(s,'enseignants',()=>renderProfs(s));
+  E('ms-pa').onclick=()=>openProf(null);E('ms-ptri').onclick=()=>msAskTri(()=>renderProfs(s));wireXC(s,'enseignants',()=>renderProfs(s));
   E('ms-pc').onclick=()=>openCols(()=>M().cols.enseignants,'Base professeurs — '+L().name,()=>renderMS(),id=>M().enseignants.forEach(e=>{if(e.extra)delete e.extra[id]}));
   E('ms-pi').onclick=()=>{const src=appState.enseignants||[];if(!src.length){toast("Aucun enseignant dans l'élémentaire.");return}let n=0;src.forEach(t=>{if(!M().enseignants.some(x=>String(x.matricule).trim().toLowerCase()===String(t.matricule).trim().toLowerCase())){M().enseignants.push(Object.assign({},t,{id:uid(),extra:{}}));n++}});save();toast(n+' professeur(s) repris.');renderProfs(s)};
   E('ms-pp').onclick=()=>printMS('REGISTRE DU CORPS PROFESSORAL',ptable(['Matricule','Prénom &amp; Nom','Sexe','Grade','Date / Lieu Nais.','Téléphone','Entrée en service'].concat(cols.map(c=>esc(c.label))),list.map(t=>[esc(t.matricule),esc(t.prenom+' '+t.nom),esc(t.sexe),esc(t.grade||''),esc((fmtD(t.dob)||'')+(t.pob?' à '+t.pob:'')),esc(t.tel||''),esc(fmtD(t.dateEntree)||'')].concat(cols.map(c=>esc(fmtC((t.extra||{})[c.id],c)))))),true);
@@ -7410,6 +7486,64 @@ function sync(){
   }catch(e){}
 }
 setInterval(sync,500);window.addEventListener('load',()=>setTimeout(sync,300));
+})();
+</script>
+<script>
+/* Tri d'affichage de la base enseignants (l'ordre enregistré n'est pas modifié) */
+(function(){
+  window.__ensTri='';
+  const al=(a,b)=>((a.nom||'')+' '+(a.prenom||'')).localeCompare((b.nom||'')+' '+(b.prenom||''),'fr');
+  const by=f=>(a,b)=>String(f(a)||'\uffff').localeCompare(String(f(b)||'\uffff'),'fr',{numeric:true})||al(a,b);
+  const C={'1':al,'2':(a,b)=>(a.sexe===b.sexe?0:a.sexe==='M'?-1:1)||al(a,b),'3':by(t=>t.grade),'4':by(t=>ensClasse(t)),'5':by(t=>t.matricule)};
+  const o=window.renderEnseignantsTable;
+  window.renderEnseignantsTable=function(){
+    const a=appState.enseignants,m=window.__ensTri;
+    if(!m||!Array.isArray(a)||!C[m])return o.apply(this,arguments);
+    appState.enseignants=a.slice().sort(C[m]);
+    try{return o.apply(this,arguments)}finally{appState.enseignants=a}
+  };
+  window.trierEnseignants=function(){
+    const m=prompt("Trier la liste des enseignants par :\n1 = ordre alphabétique\n2 = hommes puis femmes\n3 = grade\n4 = classe tenue\n5 = matricule\n0 = ordre d'enregistrement",window.__ensTri||'1');
+    if(m===null)return;
+    const v=m.trim();
+    if(v==='0'||v===''){window.__ensTri=''}else if(C[v]){window.__ensTri=v}else return alert('Choix invalide (0 à 5).');
+    renderEnseignantsTable();
+  };
+})();
+</script>
+<script>
+/* ===== Vérification de mise à jour =====
+   1) À chaque nouvelle version : changez APP_VERSION ici.
+   2) Hébergez un fichier version.json (voir UPDATE_URL) contenant :
+      {"version":"1.0.1","url":"https://lien-de-telechargement","notes":"Ce qui change"} */
+(function(){
+  const APP_VERSION='2.0.0';
+  const UPDATE_URL='https://raw.githubusercontent.com/SAMBASY-LOGICIELS/SSL-MISES-A-JOUR-APPL-SCOLAIRE/main/version.json';   /* ex. https://raw.githubusercontent.com/VOTRE-COMPTE/VOTRE-DEPOT/main/version.json */
+  const num=v=>String(v||'0').split('.').map(x=>parseInt(x,10)||0);
+  const newer=(a,b)=>{const x=num(a),y=num(b);for(let i=0;i<Math.max(x.length,y.length);i++){const d=(x[i]||0)-(y[i]||0);if(d)return d>0}return false};
+  const esc2=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const safeUrl=u=>/^https?:\/\//i.test(u||'')?u:'';
+  function banner(d){
+    const old=document.getElementById('upd-banner');if(old)old.remove();
+    const u=safeUrl(d.url);
+    document.body.insertAdjacentHTML('beforeend','<div id="upd-banner" class="no-print" style="position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:9999;background:#065f46;color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 8px 24px #0006;max-width:92%;font-size:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div><b>Nouvelle version disponible : '+esc2(d.version)+'</b> (vous avez la '+APP_VERSION+')'+(d.notes?'<div style="font-size:12px;opacity:.9">'+esc2(d.notes)+'</div>':'')+'<div style="font-size:12px;opacity:.9">Pensez à cliquer sur « Sauvegarder » (Paramètres) avant d\'installer.</div></div>'+(u?'<a href="'+esc2(u)+'" target="_blank" rel="noopener" style="background:#fff;color:#065f46;font-weight:700;padding:6px 12px;border-radius:8px;text-decoration:none">Télécharger</a>':'')+'<button type="button" id="upd-x" style="background:transparent;border:1px solid #fff9;color:#fff;padding:6px 10px;border-radius:8px;cursor:pointer">Plus tard</button></div>');
+    document.getElementById('upd-x').onclick=()=>{try{localStorage.setItem('upd_skip',d.version)}catch(e){}document.getElementById('upd-banner').remove()};
+  }
+  window.checkUpdate=async function(manual){
+    if(!UPDATE_URL||/VOTRE-COMPTE|VOTRE-DEPOT/.test(UPDATE_URL)){if(manual)alert('Vérification non configurée : renseignez UPDATE_URL dans le code.');return}
+    try{
+      const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);
+      const r=await fetch(UPDATE_URL+(UPDATE_URL.includes('?')?'&':'?')+'t='+Date.now(),{cache:'no-store',signal:c.signal});clearTimeout(t);
+      const d=await r.json();
+      if(d&&d.version&&newer(d.version,APP_VERSION)){
+        let skip='';try{skip=localStorage.getItem('upd_skip')||''}catch(e){}
+        if(manual||skip!==d.version)banner(d);
+      }else if(manual)alert('Votre application est à jour (version '+APP_VERSION+').');
+    }catch(e){if(manual)alert("Impossible de vérifier (pas de connexion ?). Version installée : "+APP_VERSION)}
+  };
+  const f=document.getElementById('form-params');
+  if(f)f.insertAdjacentHTML('beforeend','<div class="no-print text-xs text-slate-500 text-right">Version '+APP_VERSION+' — <a href="#" onclick="checkUpdate(true);return false" class="underline text-emerald-700">Vérifier les mises à jour</a></div>');
+  window.addEventListener('load',()=>setTimeout(()=>checkUpdate(false),4000));
 })();
 </script>
 </body>
