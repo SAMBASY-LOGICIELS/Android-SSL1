@@ -4192,6 +4192,18 @@ function planReplace(rs,rmRaw){
   Object.keys(RM).forEach(k=>{if(!meta[k]&&RM[k]&&RM[k][0]===null)meta[k]=[null,RM[k][1]||0]});
   return {out,meta,S:{add:{},upd:{},del:{},conf:0,ties:0,same:0}};
 }
+function planReplacePart(rs,rmRaw){
+  const keys=Object.keys(rs).filter(k=>k!=='isUnlocked'&&!BAD[k]);
+  const out=clone(strip());out.isUnlocked=false;
+  keys.forEach(k=>{out[k]=clone(rs[k])});
+  const RM=(rmRaw&&typeof rmRaw==='object')?rmRaw:{},LM=readMeta().u,meta={};
+  const inK=k=>{try{return keys.indexOf(JSON.parse(k)[0].slice(2))>=0}catch(e){return false}};
+  Object.keys(LM).forEach(k=>{if(!inK(k))meta[k]=LM[k]});
+  const sub={};keys.forEach(k=>{sub[k]=rs[k]});
+  units(sub).forEach((v,k)=>{const h=fnv(sstr(v)),m=RM[k];meta[k]=[h,(m&&m[0]===h&&typeof m[1]==='number')?m[1]:0]});
+  Object.keys(RM).forEach(k=>{if(!meta[k]&&RM[k]&&RM[k][0]===null&&inK(k))meta[k]=[null,RM[k][1]||0]});
+  return {out,meta,S:{add:{},upd:{},del:{},conf:0,ties:0,same:0}};
+}
 function describe(S){
   const tops=new Set([...Object.keys(S.add),...Object.keys(S.upd),...Object.keys(S.del)]),L={};
   tops.forEach(t=>{const l=lab(t),o=L[l]=L[l]||{a:0,u:0,d:0};o.a+=S.add[t]||0;o.u+=S.upd[t]||0;o.d+=S.del[t]||0});
@@ -4219,20 +4231,123 @@ function log(k,m){let a=[];try{a=JSON.parse(LS.get(KL)||'[]')}catch(e){}a.unshif
 
 /* ---- envoi ---- */
 const slug=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,24);
-function exportTransfer(){
+/* ---- éléments transférables (envoi ciblé) ---- */
+const CATS=[
+ {id:'eleves',ic:'👨‍🎓',t:'Élèves',d:'fiches, photos, détenteurs',keys:['eleves','photos','detenteurs']},
+ {id:'ens',ic:'👩‍🏫',t:'Enseignants',d:'',keys:['enseignants']},
+ {id:'notes',ic:'📝',t:'Notes et matières',d:'notes, matières, passage, positionnement',keys:['notes','subjects','passageExtra','posit']},
+ {id:'abs',ic:'📅',t:'Absences',d:'',keys:['abs']},
+ {id:'fin',ic:'💰',t:'Finances',d:'paiements, rubriques, dépenses',keys:['fin']},
+ {id:'ident',ic:'🏫',t:"Paramètres de l'école",d:'identité, classes, logo et cachet',keys:['params','media']},
+ {id:'docs',ic:'📄',t:'Essais et documents',d:'essais, archives, documents Word',keys:['essais','essaiArch','wordDocs']}
+];
+function catsAvail(){
+  const st=strip(),known=new Set();CATS.forEach(c=>c.keys.forEach(k=>known.add(k)));
+  const out=CATS.map(c=>Object.assign({},c,{keys:c.keys.filter(k=>st[k]!==undefined)})).filter(c=>c.keys.length);
+  const rest=Object.keys(st).filter(k=>!known.has(k)&&k!=='isUnlocked'&&st[k]!==undefined);
+  if(rest.length)out.push({id:'autres',ic:'📦',t:'Autres données',d:'',keys:rest});
+  return out;
+}
+let SEL=null;
+
+/* ---- remise du fichier : enregistrer / WhatsApp / Bluetooth / autre ---- */
+const PLg=()=>(cap&&cap.Plugins)||{};
+const toB64=blob=>new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(',')[1]);fr.onerror=rej;fr.readAsDataURL(blob)});
+async function saveLocal(blob,name){
+  if(window.showSaveFilePicker&&!isPhone){
+    try{
+      const h=await window.showSaveFilePicker({suggestedName:name,types:[{description:'Fichier de transfert',accept:{'application/json':['.json']}}]});
+      const w=await h.createWritable();await w.write(blob);await w.close();
+      toast('✔ Fichier enregistré : '+h.name+'. Copiez-le sur l\'autre appareil (clé USB, carte mémoire, câble…).');return;
+    }catch(e){if(e&&e.name==='AbortError')throw e;}
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
+  setTimeout(()=>{a.remove();try{URL.revokeObjectURL(a.href)}catch(e){}},30000);
+  toast('✔ Fichier enregistré dans le dossier Téléchargements : '+name);
+}
+function info(title,html){
+  const o=E('tr-modal');if(o)o.remove();
+  document.body.insertAdjacentHTML('beforeend','<div id="tr-modal" class="no-print" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10000;display:flex;align-items:center;justify-content:center;padding:10px"><div class="card" style="max-width:480px;width:100%;max-height:92vh;overflow:auto"><h3 class="font-bold text-lg mb-2">'+title+'</h3><div class="text-sm space-y-1.5">'+html+'</div><div class="text-right mt-3"><button class="btn g" id="tr-info-ok">J\'ai compris</button></div></div></div>');
+  E('tr-info-ok').onclick=closeModal;
+}
+async function deliver(mode,blob,name){
+  if(native){
+    const P=PLg();
+    try{
+      const r=await P.Filesystem.writeFile({path:'SSL/'+name,data:await toB64(blob),directory:'DOCUMENTS',recursive:true});
+      if(mode==='save'){toast('✔ Fichier enregistré dans Documents/SSL : '+name+'. Copiez-le sur l\'autre appareil (câble USB, carte mémoire…).');return 'local'}
+      await P.Share.share({title:name,url:r.uri,dialogTitle:mode==='whatsapp'?'Choisissez WhatsApp':(mode==='bluetooth'?'Choisissez Bluetooth':'Envoyer le fichier')});
+      return 'share';
+    }catch(e){
+      if(e&&/cancel/i.test(e.message||''))return 'cancel';
+      alert('Erreur d\'enregistrement : '+((e&&e.message)||e));return 'cancel';
+    }
+  }
+  const viaShare=mode!=='save'&&(isPhone||mode!=='bluetooth')&&navigator.share&&navigator.canShare;
+  if(viaShare){
+    for(const ty of ['application/json','text/plain']){
+      let f;try{f=new File([blob],name,{type:ty})}catch(e){break}
+      if(!navigator.canShare({files:[f]}))continue;
+      try{await navigator.share({files:[f],title:name});return 'share'}
+      catch(e){if(e&&e.name==='AbortError')return 'cancel';break}
+    }
+  }
+  try{await saveLocal(blob,name)}catch(e){return 'cancel'}
+  if(mode==='whatsapp'){
+    if(!isPhone)window.open('https://web.whatsapp.com/','_blank');
+    info('💬 Envoyer par WhatsApp','<p>Le fichier est enregistré : <b>'+H(name)+'</b>.</p><p>Dans WhatsApp'+(isPhone?'':' (Web ou application)')+' : ouvrez la discussion → bouton <b>📎</b> → <b>Document</b> → choisissez ce fichier (dossier Téléchargements).</p><p class="text-xs text-slate-500">Astuce : envoyez-le à votre propre numéro pour le récupérer sur l\'autre appareil.</p>');
+  }else if(mode==='bluetooth'){
+    info('🔵 Envoyer par Bluetooth','<p>Le fichier est enregistré : <b>'+H(name)+'</b>.</p>'+(isPhone
+      ?'<p>Ouvrez-le dans <b>Fichiers / Téléchargements</b> → <b>Partager</b> → <b>Bluetooth</b> → choisissez l\'appareil.</p>'
+      :'<ol class="list-decimal pl-5"><li>Activez le Bluetooth sur les deux appareils et associez-les.</li><li>Sur le PC (Windows) : clic droit sur le fichier → <b>Envoyer vers</b> → <b>Appareil Bluetooth</b> (ou Paramètres → Bluetooth → <i>Envoyer ou recevoir des fichiers</i>).</li></ol>')
+      +'<p>Sur l\'autre appareil : acceptez le fichier, puis dans l\'application <b>Transfert → Recevoir</b>.</p>');
+  }else if(mode==='other'){
+    info('📤 Envoyer autrement','<p>Le fichier est enregistré : <b>'+H(name)+'</b>.</p><p>Joignez-le à un e-mail, déposez-le sur Drive, ou copiez-le avec une clé USB / carte mémoire, puis dans l\'application de l\'autre appareil : <b>Transfert → Recevoir</b>.</p>');
+  }
+  return 'local';
+}
+const MODE_LAB={save:'enregistré sur l\'appareil',whatsapp:'WhatsApp',bluetooth:'Bluetooth',other:'autre mode'};
+async function exportTransfer(opts){
+  opts=opts||{};
   try{
-    const M=refresh(),st=JSON.stringify(strip()),p=appState.params||{},d=new Date();
+    const cats=catsAvail();
+    const ids=opts.parts||cats.map(c=>c.id);
+    const chosen=cats.filter(c=>ids.indexOf(c.id)>=0);
+    if(!chosen.length)return alert('Cochez au moins un élément à envoyer.');
+    const all=chosen.length===cats.length;
+    const mode=opts.mode||(isPhone?'other':'save');
+    const M=refresh(),full=strip();
+    let stObj=full,meta=M.u;
+    if(!all){
+      stObj={};const ks=new Set();
+      chosen.forEach(c=>c.keys.forEach(k=>{ks.add(k);stObj[k]=full[k]}));
+      meta={};Object.keys(M.u).forEach(k=>{let t;try{t=JSON.parse(k)[0].slice(2)}catch(e){return}if(ks.has(t))meta[k]=M.u[k]});
+    }
+    const st=JSON.stringify(stObj),p=appState.params||{},d=new Date();
     const hdr={ssl:1,type:'transfert',appareil:DEV,deviceId:did,ecole:p.nomEcole||'',annee:p.anneeScolaire||'',date:d.toISOString(),sum:fnv(st)};
-    const txt=JSON.stringify(hdr).slice(0,-1)+',"meta":'+JSON.stringify(M.u)+',"state":'+st+'}';
+    if(!all){hdr.partial=true;hdr.parts=chosen.map(c=>c.id);hdr.partsLabels=chosen.map(c=>c.t)}
+    const txt=JSON.stringify(hdr).slice(0,-1)+',"meta":'+JSON.stringify(meta)+',"state":'+st+'}';
     const pad=n=>String(n).padStart(2,'0');
-    const name='TRANSFERT_'+(slug(p.nomEcole)||'ECOLE')+'_depuis_'+(isPhone?'TELEPHONE':'PC')+'_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+'.json';
-    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;a.click();URL.revokeObjectURL(a.href);
-    LS.set('ssl_last_send',String(Date.now()));LS.set('ssl_last_backup',String(Date.now()));
-    const b=E('bk-banner');if(b)b.remove();
-    log('envoi','Fichier créé : '+name);
-    toast(isPhone?'Fichier prêt : choisissez où l\'envoyer (WhatsApp, Bluetooth, Drive…).':'Fichier enregistré (dossier Téléchargements). Copiez-le sur l\'autre appareil.');
+    const name='TRANSFERT_'+(slug(p.nomEcole)||'ECOLE')+'_depuis_'+(isPhone?'TELEPHONE':'PC')+(all?'':'_PARTIEL')+'_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+'.json';
+    const r=await deliver(mode,new Blob([txt],{type:'application/json'}),name);
+    if(r==='cancel')return;
+    LS.set('ssl_last_send',String(Date.now()));
+    if(all){LS.set('ssl_last_backup',String(Date.now()));const b=E('bk-banner');if(b)b.remove()}
+    log('envoi',(all?'Tout':'Ciblé ('+chosen.map(c=>c.t).join(', ')+')')+' · '+MODE_LAB[mode]+' · '+name);
     if(E('tr-body'))trRender();
   }catch(e){alert('Impossible de préparer le fichier : '+(e&&e.message||e))}
+}
+const sendBtns=p=>'<button class="btn g justify-center" id="'+p+'-save">💾 Enregistrer sur cet appareil</button><button class="btn justify-center" style="background:#25D366;color:#fff" id="'+p+'-wa">💬 WhatsApp</button><button class="btn justify-center" style="background:#2563eb;color:#fff" id="'+p+'-bt">🔵 Bluetooth</button><button class="btn l justify-center" id="'+p+'-other">📤 Autre (Drive, e-mail…)</button>';
+function wireSend(p,getParts,beforeSend){
+  [['save','save'],['wa','whatsapp'],['bt','bluetooth'],['other','other']].forEach(x=>{
+    const b=E(p+'-'+x[0]);if(b)b.onclick=()=>{if(beforeSend)beforeSend();exportTransfer({mode:x[1],parts:getParts()})};
+  });
+}
+function sendModal(){
+  const o=E('tr-modal');if(o)o.remove();
+  document.body.insertAdjacentHTML('beforeend','<div id="tr-modal" class="no-print" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10000;display:flex;align-items:center;justify-content:center;padding:10px"><div class="card" style="max-width:460px;width:100%"><h3 class="font-bold text-lg mb-1">Renvoyer à l\'autre appareil</h3><p class="text-xs text-slate-500 mb-2">Toutes vos données à jour seront envoyées. Choisissez comment :</p><div class="grid grid-cols-2 gap-2">'+sendBtns('trm')+'</div><div class="text-right mt-3"><button class="btn l" id="trm-close">Fermer</button></div></div></div>');
+  wireSend('trm',()=>undefined,closeModal);
+  E('trm-close').onclick=closeModal;
 }
 
 /* ---- réception ---- */
@@ -4249,29 +4364,32 @@ function onFile(inp){
     }else if(d&&d.params&&Array.isArray(d.eleves)){
       st=d;meta={};env={appareil:'Sauvegarde',date:d.timestamp||null,ecole:d.params.nomEcole,deviceId:null};
     }
-    if(!st||!st.params||!Array.isArray(st.eleves))return alert('Ce fichier n\'est pas un fichier de transfert de cette application.');
+    if(d&&d.ssl&&d.partial){if(!st||typeof st!=='object'||Array.isArray(st)||!Object.keys(st).length)return alert('Ce fichier de transfert ciblé est vide ou illisible.')}
+    else if(!st||!st.params||!Array.isArray(st.eleves))return alert('Ce fichier n\'est pas un fichier de transfert de cette application.');
     openReceive(env,st,meta);
   };
   r.readAsText(f);
 }
-function counts(st,u){
+function counts(st,part){
   let n=0;units(st).forEach((v,k)=>{if(k.indexOf('["k:notes"')===0)n++});
-  const f=st.fin||{};
-  return {el:(st.eleves||[]).length,en:(st.enseignants||[]).length,no:n,pa:(f.paiements||[]).length};
+  const f=st.fin||{},nz=(has,v)=>(part&&has===undefined)?null:v;
+  return {el:nz(st.eleves,(st.eleves||[]).length),en:nz(st.enseignants,(st.enseignants||[]).length),no:nz(st.notes,n),pa:nz(st.fin,(f.paiements||[]).length)};
 }
 function closeModal(){const m=E('tr-modal');if(m)m.remove()}
 function openReceive(env,st,meta){
   refresh();
   const LM=readMeta().u,lMax=maxT(LM),rMax=maxT(meta||{}),rDate=rMax||(env.date?Date.parse(env.date):0);
-  const lc=counts(appState),rc=counts(st);
+  const part=!!env.partial,lc=counts(appState),rc=counts(st,part);
   const other=env.deviceId&&env.deviceId===did;
   const lp=appState.params||{},sameSchool=!env.ecole||!lp.nomEcole||slug(env.ecole)===slug(lp.nomEcole);
   const dry=plan(st,meta,'local');
-  const recommend=(lMax===0&&rDate>0)?'replace':'merge';
+  const recommend=part?'merge':((lMax===0&&rDate>0)?'replace':'merge');
   const tieDef=(rMax>=lMax)?'remote':'local';
-  const col=(t,c,d)=>'<div class="flex-1 min-w-[140px] border rounded-lg p-2 bg-slate-50"><div class="font-bold text-xs mb-1">'+t+'</div><div class="text-xs space-y-0.5"><div>👨‍🎓 '+c.el+' élèves</div><div>👩‍🏫 '+c.en+' enseignants</div><div>📝 '+c.no+' lignes de notes</div><div>💰 '+c.pa+' paiements</div><div class="text-slate-500">Dernière modif. : '+fmt(d)+'</div></div></div>';
+  const V=x=>x==null?'—':x;
+  const col=(t,c,d)=>'<div class="flex-1 min-w-[140px] border rounded-lg p-2 bg-slate-50"><div class="font-bold text-xs mb-1">'+t+'</div><div class="text-xs space-y-0.5"><div>👨‍🎓 '+V(c.el)+' élèves</div><div>👩‍🏫 '+V(c.en)+' enseignants</div><div>📝 '+V(c.no)+' lignes de notes</div><div>💰 '+V(c.pa)+' paiements</div><div class="text-slate-500">Dernière modif. : '+fmt(d)+'</div></div></div>';
   let h='<div class="card" style="max-width:520px;width:100%;max-height:92vh;overflow:auto"><h3 class="font-bold text-lg mb-1">Recevoir les données</h3>';
   h+='<p class="text-xs text-slate-500 mb-2">Fichier envoyé par : <b>'+H(env.appareil||'?')+'</b>'+(env.date?' le '+fmt(Date.parse(env.date)):'')+'</p>';
+  if(part)h+='<div class="text-xs bg-blue-50 border border-blue-300 text-blue-800 rounded p-2 mb-2">📎 <b>Fichier ciblé</b> : il contient seulement <b>'+H((env.partsLabels||Object.keys(st)).join(', '))+'</b>. Le reste de vos données ne sera pas touché.</div>';
   if(!sameSchool)h+='<div class="text-xs bg-red-50 border border-red-300 text-red-800 rounded p-2 mb-2">⚠️ Ce fichier vient d\'une autre école : « '+H(env.ecole)+' ». Vérifiez avant de continuer.</div>';
   if(other)h+='<div class="text-xs bg-amber-50 border border-amber-300 text-amber-800 rounded p-2 mb-2">⚠️ Ce fichier a été créé par cet appareil lui-même.</div>';
   h+='<div class="flex gap-2 mb-3 flex-wrap">'+col('📦 Fichier reçu',rc,rDate)+col('📍 Cet appareil ('+DEV+')',lc,lMax)+'</div>';
@@ -4291,7 +4409,7 @@ function openReceive(env,st,meta){
   upd();
   E('tr-cancel').onclick=closeModal;
   E('tr-do-merge').onclick=()=>go('fusion',()=>plan(st,meta,tie),env);
-  E('tr-do-rep').onclick=()=>{if(confirm('Remplacer TOUTES les données de cet appareil par celles du fichier ?'))go('remplacement',()=>planReplace(st,meta),env)};
+  E('tr-do-rep').onclick=()=>{if(confirm(part?'Remplacer uniquement les éléments contenus dans ce fichier par ceux du fichier ? (le reste ne sera pas touché)':'Remplacer TOUTES les données de cet appareil par celles du fichier ?'))go('remplacement',()=>part?planReplacePart(st,meta):planReplace(st,meta),env)};
 }
 async function go(kind,mk,env){
   closeModal();
@@ -4337,13 +4455,25 @@ function trRender(){
   let lg=[];try{lg=JSON.parse(LS.get(KL)||'[]')}catch(e){}
   const ic={envoi:'📤',reception:'📥',annulation:'↩️'};
   let h='<div class="card"><div class="flex items-center gap-3"><div class="text-3xl">'+(isPhone?'📱':'💻')+'</div><div><div class="font-bold">Cet appareil : '+DEV+'</div><div class="text-xs text-slate-500">'+c.el+' élèves · '+c.en+' enseignants · '+c.no+' lignes de notes · '+c.pa+' paiements</div><div class="text-xs text-slate-500">Dernière modification : '+fmt(lm)+'</div><div class="text-xs text-slate-500">Dernier envoi : '+fmt(+LS.get('ssl_last_send'))+' · Dernière réception : '+fmt(+LS.get('ssl_last_recv'))+'</div></div></div></div>';
-  h+='<div class="grid sm:grid-cols-2 gap-3"><div class="card space-y-2"><h3 class="font-bold text-emerald-700">📤 1. ENVOYER mes données</h3><p class="text-xs text-slate-600">Crée un fichier avec toutes vos dernières données. '+(isPhone?'Le menu de partage s\'ouvre : WhatsApp, Bluetooth, Drive, e-mail…':'Il est enregistré dans Téléchargements : copiez-le par clé USB, WhatsApp Web, e-mail…')+'</p><button class="btn g w-full justify-center" id="tr-send">Préparer le fichier</button></div>';
-  h+='<div class="card space-y-2"><h3 class="font-bold text-blue-700">📥 2. RECEVOIR depuis l\'autre appareil</h3><p class="text-xs text-slate-600">Choisissez le fichier reçu (commençant par <b>TRANSFERT_</b>). Les données sont fusionnées : rien n\'est perdu.</p><label class="btn w-full justify-center" style="background:#2563eb;cursor:pointer">Choisir le fichier<input type="file" id="tr-file" class="hidden" style="display:none"></label></div></div>';
-  h+='<div class="card text-xs text-slate-600 space-y-1"><h3 class="font-bold text-sm text-slate-800">Comment faire ?</h3><p><b>Téléphone → PC :</b> sur le téléphone, « Envoyer » → partagez le fichier (WhatsApp à vous-même, Bluetooth, Drive, câble USB) → sur le PC, « Recevoir » → choisissez le fichier → « Fusionner ».</p><p><b>PC → Téléphone :</b> même chose dans l\'autre sens.</p><p><b>Pour que les deux appareils soient identiques :</b> après la fusion, renvoyez le résultat à l\'autre appareil (bouton proposé à la fin).</p><p>Aucune connexion Internet n\'est nécessaire. Vérifiez que la date et l\'heure des deux appareils sont correctes.</p></div>';
+  const cats=catsAvail();
+  if(!SEL)SEL=new Set(cats.map(c=>c.id));
+  SEL=new Set([...SEL].filter(id=>cats.some(c=>c.id===id)));
+  const cl=id=>{const s2=appState;if(id==='eleves')return (s2.eleves||[]).length+' élève(s)';if(id==='ens')return (s2.enseignants||[]).length+' enseignant(s)';if(id==='fin')return ((s2.fin||{}).paiements||[]).length+' paiement(s)';if(id==='notes')return c.no+' ligne(s) de notes';return ''};
+  h+='<div class="space-y-3"><div class="card space-y-3"><h3 class="font-bold text-emerald-700">📤 1. ENVOYER mes données</h3>';
+  h+='<div><div class="flex items-center justify-between mb-1"><b class="text-sm">① Quoi envoyer ?</b><span class="text-xs"><a href="#" id="tr-all" class="text-blue-700 underline">Tout cocher</a> · <a href="#" id="tr-none" class="text-blue-700 underline">Tout décocher</a></span></div><div class="grid sm:grid-cols-2 gap-1.5">'+cats.map(k=>'<label class="flex items-start gap-2 border rounded-lg p-2 text-xs cursor-pointer bg-slate-50"><input type="checkbox" class="tr-cat mt-0.5" value="'+k.id+'"'+(SEL.has(k.id)?' checked':'')+'><span><b>'+k.ic+' '+H(k.t)+'</b>'+(cl(k.id)?' — '+cl(k.id):'')+(k.d?'<br><span class="text-slate-500">'+H(k.d)+'</span>':'')+'</span></label>').join('')+'</div><div class="text-[11px] text-slate-500 mt-1" id="tr-selinfo"></div></div>';
+  h+='<div><b class="text-sm">② Comment l\'envoyer ?</b><div class="grid grid-cols-2 gap-2 mt-1">'+sendBtns('tr')+'</div><p class="text-[11px] text-slate-500 mt-1">'+(isPhone?'WhatsApp, Bluetooth et « Autre » ouvrent le menu de partage du téléphone. « Enregistrer sur cet appareil » fonctionne sans Internet ni Bluetooth.':'Sur PC : « Enregistrer » fonctionne sans Internet ni Bluetooth (choisissez le dossier, puis copiez le fichier par clé USB ou câble). WhatsApp et Bluetooth utilisent le partage de Windows s\'il existe, sinon le fichier est enregistré avec la marche à suivre.')+'</p></div></div>';
+  h+='<div class="card space-y-2"><h3 class="font-bold text-blue-700">📥 2. RECEVOIR depuis l\'autre appareil</h3><p class="text-xs text-slate-600">Choisissez le fichier reçu (commençant par <b>TRANSFERT_</b>) : celui enregistré, copié par clé USB, ou reçu par WhatsApp / Bluetooth (dossier Téléchargements, Bluetooth ou WhatsApp → Documents). Les données sont fusionnées : rien n\'est perdu.</p><label class="btn w-full justify-center" style="background:#2563eb;cursor:pointer">Choisir le fichier<input type="file" id="tr-file" class="hidden" style="display:none"></label></div></div>';
+  h+='<div class="card text-xs text-slate-600 space-y-1"><h3 class="font-bold text-sm text-slate-800">Comment faire ?</h3><p><b>Étape 1 — sur l\'appareil qui envoie :</b> cochez ce que vous voulez transférer (tout, ou seulement certains éléments), puis choisissez le mode d\'envoi.</p><p><b>💾 Enregistrer sur cet appareil :</b> la solution quand il n\'y a ni Internet ni Bluetooth : copiez ensuite le fichier avec une clé USB, une carte mémoire ou un câble.</p><p><b>💬 WhatsApp :</b> envoi du fichier à un contact (ou à vous-même).</p><p><b>🔵 Bluetooth :</b> envoi direct entre appareils associés.</p><p><b>📤 Autre :</b> e-mail, Drive, etc.</p><p><b>Étape 2 — sur l\'autre appareil :</b> « Recevoir » → choisissez le fichier → « Fusionner ». Un fichier ciblé ne modifie que les éléments qu\'il contient.</p><p><b>Pour que les deux appareils soient identiques :</b> après la fusion, renvoyez le résultat à l\'autre appareil (bouton proposé à la fin).</p><p>Internet n\'est nécessaire que pour WhatsApp. Vérifiez que la date et l\'heure des deux appareils sont correctes.</p></div>';
   if(u&&u.t)h+='<div class="card flex flex-wrap items-center gap-2 justify-between"><span class="text-xs">Copie de secours du '+fmt(u.t)+'</span><button class="btn r" id="tr-undo">↩️ Annuler le dernier transfert reçu</button></div>';
   if(lg.length)h+='<div class="card"><h3 class="font-bold text-sm mb-1">Historique</h3><ul class="text-xs text-slate-600 space-y-0.5">'+lg.map(x=>'<li>'+(ic[x.k]||'•')+' '+fmt(x.t)+' — '+H(x.m)+'</li>').join('')+'</ul></div>';
   box.innerHTML=h;
-  E('tr-send').onclick=exportTransfer;E('tr-file').onchange=function(){onFile(this)};
+  E('tr-file').onchange=function(){onFile(this)};
+  const selInfo=()=>{const e=E('tr-selinfo');if(e)e.textContent=SEL.size+' élément(s) sélectionné(s) sur '+cats.length+(SEL.size===cats.length?' (tout)':' — envoi ciblé')};
+  document.querySelectorAll('.tr-cat').forEach(i=>i.onchange=()=>{if(i.checked)SEL.add(i.value);else SEL.delete(i.value);selInfo()});
+  const setAll=v=>{document.querySelectorAll('.tr-cat').forEach(i=>{i.checked=v;if(v)SEL.add(i.value);else SEL.delete(i.value)});selInfo()};
+  E('tr-all').onclick=e=>{e.preventDefault();setAll(true)};E('tr-none').onclick=e=>{e.preventDefault();setAll(false)};
+  selInfo();
+  wireSend('tr',()=>[...SEL]);
   const ub=E('tr-undo');if(ub)ub.onclick=undo;
 }
 function showReport(){
@@ -4358,7 +4488,7 @@ function showReport(){
   h+='<div class="flex flex-wrap gap-2 justify-end mt-3">'+(r.kind==='fusion'?'<button class="btn g" id="tr-back">📤 Renvoyer le résultat à l\'autre appareil</button>':'')+'<button class="btn l" id="tr-ok">Fermer</button></div></div>';
   document.body.insertAdjacentHTML('beforeend','<div id="tr-modal" class="no-print" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10000;display:flex;align-items:center;justify-content:center;padding:10px">'+h+'</div>');
   E('tr-ok').onclick=closeModal;
-  const b=E('tr-back');if(b)b.onclick=()=>{closeModal();exportTransfer()};
+  const b=E('tr-back');if(b)b.onclick=()=>{closeModal();sendModal()};
 }
 
 /* ---- branchements ---- */
