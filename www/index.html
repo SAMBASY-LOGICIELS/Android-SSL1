@@ -268,6 +268,8 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                     </div>
                 </div>
 
+                <div id="bk-auto-card" class="no-print"></div>
+
                 <!-- Parameters Form -->
                 <form id="form-params" onsubmit="saveParams(event)" class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-6">
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -4417,6 +4419,7 @@ async function go(kind,mk,env){
   const p=mk(),kept=await guardIdentity(p);
   const lines=describe(p.S);
   const report={kind,from:env.appareil||'?',lines,conf:p.S.conf,kept,t:Date.now()};
+  try{if(window.sslBackup)await Promise.race([window.sslBackup.snap('Avant transfert ('+kind+')','avant'),new Promise(r=>setTimeout(r,3000))])}catch(e){}
   const snap=JSON.stringify({t:Date.now(),state:strip(),meta:readMeta()});
   if(!LS.set(KU,snap)&&!confirm('Impossible de garder une copie de secours (mémoire pleine). Continuer sans pouvoir annuler ?'))return;
   const prev=appState;
@@ -7775,6 +7778,366 @@ setInterval(sync,500);window.addEventListener('load',()=>setTimeout(sync,300));
   const f=document.getElementById('form-params');
   if(f)f.insertAdjacentHTML('beforeend','<div class="no-print text-xs text-slate-500 text-right">Version '+APP_VERSION+' — <a href="#" onclick="checkUpdate(true);return false" class="underline text-emerald-700">Vérifier les mises à jour</a></div>');
   window.addEventListener('load',()=>setTimeout(()=>checkUpdate(false),4000));
+})();
+</script>
+<script>
+/* === Sauvegardes automatiques (points de restauration) + surveillance de la mémoire === */
+(function(){
+'use strict';
+const KS='senegal_school_app_state',KM='ssl_sync_meta',KU='ssl_undo',ACK='ssl_bk_ack';
+const DBN='ssl_backups',MAX_AUTO=7,MAX_OTHER=8,GAP_AUTO=6*36e5,LIMIT=5e6;
+const E=id=>document.getElementById(id);
+const H=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mo=n=>(n/1e6).toFixed(n<1e5?2:1).replace('.',',')+' Mo';
+const fmt=t=>{try{return new Date(t).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}catch(e){return '—'}};
+const slug=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,24)||'ECOLE';
+function fnv(s){let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)}return (h>>>0).toString(16).padStart(8,'0')+s.length.toString(16)}
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){return false}};
+let restoring=false,unavailable=false,lastId=0,lastQuota=0;
+
+/* ---------- base IndexedDB (séparée de la mémoire principale) ---------- */
+let dbp=null;
+function db(){
+  if(dbp)return dbp;
+  dbp=new Promise((res,rej)=>{
+    try{
+      if(!window.indexedDB)return rej(new Error('noidb'));
+      const r=indexedDB.open(DBN,1);
+      r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('meta',{keyPath:'id'});d.createObjectStore('data',{keyPath:'id'})};
+      r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error||new Error('idb'));r.onblocked=()=>rej(new Error('blocked'));
+    }catch(e){rej(e)}
+  });
+  dbp.catch(()=>{dbp=null});
+  return dbp;
+}
+function run(stores,mode,fn){
+  return db().then(d=>new Promise((res,rej)=>{
+    const t=d.transaction(stores,mode);
+    const out=fn.apply(null,stores.map(s=>t.objectStore(s)));
+    t.oncomplete=()=>res(out&&typeof out==='object'&&'result' in out?out.result:undefined);
+    t.onerror=t.onabort=()=>rej(t.error||new Error('tx'));
+  }));
+}
+const list=()=>run(['meta'],'readonly',m=>m.getAll()).then(a=>(a||[]).sort((x,y)=>y.id-x.id));
+const getData=id=>run(['data'],'readonly',s=>s.get(id));
+const put=(rec,data)=>run(['meta','data'],'readwrite',(m,d)=>{m.put(rec);d.put(data)});
+const del=id=>run(['meta','data'],'readwrite',(m,d)=>{m.delete(id);d.delete(id)});
+async function prune(){
+  const L=await list(),a=L.filter(x=>x.kind==='auto'),o=L.filter(x=>x.kind!=='auto');
+  for(const x of a.slice(MAX_AUTO).concat(o.slice(MAX_OTHER)))await del(x.id);
+}
+
+/* ---------- création d'un point de sauvegarde ---------- */
+const worth=()=>(appState.eleves||[]).length>0||(appState.enseignants||[]).length>0||Object.keys(appState.notes||{}).length>0||((appState.fin||{}).paiements||[]).length>0;
+async function snap(reason,kind){
+  kind=kind||'auto';
+  try{
+    if(kind==='auto'&&!worth())return {skipped:'vide'};
+    const st=JSON.stringify(Object.assign({},appState,{isUnlocked:false})),meta=lsGet(KM),h=fnv(st);
+    const L=await list(),same=L.find(x=>x.h===h);
+    if(same)return {skipped:'identique',at:same.t};
+    if(kind==='auto'){const la=L.find(x=>x.kind==='auto');if(la&&Date.now()-la.t<GAP_AUTO)return {skipped:'recent',at:la.t}}
+    const id=lastId=Math.max(Date.now(),lastId+1),f=appState.fin||{};
+    const rec={id,t:id,reason:reason||'Sauvegarde automatique',kind,h,size:st.length,school:(appState.params||{}).nomEcole||'',n:{el:(appState.eleves||[]).length,en:(appState.enseignants||[]).length,pa:(f.paiements||[]).length}};
+    await put(rec,{id,state:st,meta});
+    await prune();
+    unavailable=false;
+    return {ok:true,rec};
+  }catch(e){unavailable=true;return {err:e}}
+}
+
+/* ---------- mesure de la mémoire ---------- */
+function usage(){
+  let tot=0;const per=[];
+  try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i),v=localStorage.getItem(k)||'';per.push([k,k.length+v.length]);tot+=k.length+v.length}}catch(e){}
+  per.sort((a,b)=>b[1]-a[1]);
+  return {tot,per,pct:Math.round(tot*100/LIMIT)};
+}
+const SEC={photos:'Photos des élèves',notes:'Notes',eleves:'Fiches élèves',media:'Logo et cachet',enseignants:'Enseignants',fin:'Finances',wordDocs:'Documents Word',essais:'Essais',essaiArch:'Archives des essais',abs:'Absences',params:'Paramètres',subjects:'Matières',detenteurs:'Détenteurs',passageExtra:'Passage'};
+function sections(){
+  const o=[];try{Object.keys(appState).forEach(k=>{if(k==='isUnlocked')return;const n=JSON.stringify(appState[k]===undefined?null:appState[k]).length;o.push([k,n])})}catch(e){}
+  return o.sort((a,b)=>b[1]-a[1]);
+}
+const BIG=30000;
+function bigPhotos(){
+  const ph=appState.photos||{};let n=0,save=0;
+  Object.keys(ph).forEach(k=>{const v=ph[k];if(typeof v==='string'&&v.length>BIG){n++;save+=v.length-15000}});
+  return {n,save};
+}
+function shrinkPhotos(){
+  return new Promise(async resolve=>{
+    const ph=appState.photos||{},ids=Object.keys(ph).filter(k=>typeof ph[k]==='string'&&ph[k].length>BIG);
+    let before=0,after=0,done=0;
+    for(const id of ids){
+      await new Promise(res=>{
+        const im=new Image();
+        im.onload=()=>{try{
+          const s=Math.min(1,180/Math.max(im.width,im.height)),c=document.createElement('canvas');
+          c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
+          const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+          const out=c.toDataURL('image/jpeg',.75);
+          if(out.length<ph[id].length*.9){before+=ph[id].length;after+=out.length;ph[id]=out;done++}
+        }catch(e){}res()};
+        im.onerror=()=>res();im.src=ph[id];
+      });
+    }
+    resolve({done,freed:before-after});
+  });
+}
+
+/* ---------- bandeaux d'alerte ---------- */
+function banner(id,html,color){
+  const o=E(id);if(o)o.remove();
+  const c=color==='red'?['#fef2f2','#ef4444','#991b1b']:(color==='blue'?['#eff6ff','#3b82f6','#1e3a8a']:['#fffbeb','#f59e0b','#92400e']);
+  document.body.insertAdjacentHTML('beforeend','<div id="'+id+'" class="no-print" style="position:fixed;left:8px;right:8px;top:8px;z-index:9997;background:'+c[0]+';border:1px solid '+c[1]+';color:'+c[2]+';border-radius:12px;padding:10px 12px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;box-shadow:0 4px 14px #0003">'+html+'</div>');
+}
+const bbtn=(act,label,dark)=>'<button data-bkact="'+act+'" style="padding:6px 12px;border-radius:8px;font-weight:600;'+(dark?'background:#0f172a;color:#fff':'background:#fff;border:1px solid #cbd5e1;color:#0f172a')+'">'+label+'</button>';
+function check(quotaNow){
+  const u=usage(),ack=+(sessionStorage.getItem('bkq_ack')||0);
+  const bq=E('bk-quota');
+  if(quotaNow||lastQuota){
+    banner('bk-quota','<span style="flex:1;min-width:220px">🛑 <b>Mémoire de l\'appareil PLEINE</b> : vos dernières modifications <b>ne sont pas enregistrées</b>. Une copie d\'urgence a été gardée. Faites <b>Sauvegarder</b> (fichier) tout de suite, puis libérez de l\'espace.</span>'+bbtn('export','Sauvegarder',1)+bbtn('open','Libérer de l\'espace'),'red');
+  }else if(u.pct>=80&&u.pct>=ack+5){
+    banner('bk-quota','<span style="flex:1;min-width:220px">⚠️ <b>Mémoire de l\'appareil utilisée à '+u.pct+' %.</b> Libérez de l\'espace avant qu\'elle soit pleine : sinon vos prochaines saisies risquent de ne pas être enregistrées.</span>'+bbtn('open','Voir / libérer',1)+bbtn('later','Plus tard'),u.pct>=92?'red':'amber');
+  }else if(u.pct<80&&bq&&!quotaNow)bq.remove();
+  return u;
+}
+function isQuota(e){return !!e&&(e.name==='QuotaExceededError'||e.code===22||e.code===1014||/quota/i.test(e.name||''))}
+(function(){
+  const _si=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(k,v){
+    try{
+      const r=_si.apply(this,arguments);
+      if(k===KS&&lastQuota&&this===window.localStorage){lastQuota=0;const q=E('bk-quota');if(q)q.remove();setTimeout(()=>check(false),0)}
+      return r;
+    }
+    catch(e){
+      try{if(this===window.localStorage&&isQuota(e)){
+        lastQuota=Date.now();
+        if(k===KS){snap("Copie d'urgence (mémoire pleine)",'urgence').then(()=>render());setTimeout(()=>check(true),0)}
+        else setTimeout(()=>check(false),0);
+      }}catch(x){}
+      throw e;
+    }
+  };
+})();
+
+/* ---------- restauration ---------- */
+async function restore(id){
+  const L=await list().catch(()=>[]),rec=L.find(x=>x.id===id);if(!rec)return;
+  const d=await getData(id);let st;
+  try{st=JSON.parse(d.state)}catch(e){return alert('Ce point de sauvegarde est illisible.')}
+  const cur=appState,cf=cur.fin||{};
+  if(!confirm('Restaurer la sauvegarde du '+fmt(rec.t)+' ?\n\nCe point : '+rec.n.el+' élèves, '+rec.n.en+' enseignants, '+rec.n.pa+' paiements.\nMaintenant : '+(cur.eleves||[]).length+' élèves, '+(cur.enseignants||[]).length+' enseignants, '+(cf.paiements||[]).length+' paiements.\n\nVos données actuelles seront d\'abord gardées dans un point « Avant restauration » : vous pourrez revenir en arrière.'))return;
+  const IDK=['ia','ief','nomEcole','anneeScolaire'],lp=cur.params||{},sp=st.params||{};
+  const demo=!lp.nomEcole||String(lp.nomEcole).trim()==='Version démo';
+  if(!demo&&IDK.some(k=>JSON.stringify(lp[k])!==JSON.stringify(sp[k]))&&!cur.isUnlocked){
+    let ok=false;
+    try{if(window.sslIdent&&await window.sslIdent.sealOk(sp))ok=true}catch(e){}
+    if(!ok&&typeof window.sslAsk==='function')ok=await window.sslAsk("Cette sauvegarde contient une autre identité d'école (IA, IEF, nom ou année). Code administrateur requis :",'adm');
+    if(!ok)return alert("Restauration annulée : l'identité de l'école ne peut pas être modifiée sans le code administrateur.");
+  }
+  const s0=await snap('Avant restauration du '+fmt(rec.t),'avant');
+  if(s0.err&&!confirm('Impossible de garder une copie de vos données actuelles. Continuer quand même ?'))return;
+  restoring=true;
+  if(!lsSet(KS,d.state)){restoring=false;return alert("Mémoire de l'appareil pleine : restauration impossible. Libérez de l'espace (supprimez la copie d'annulation ou réduisez les photos) puis réessayez.")}
+  if(d.meta)lsSet(KM,d.meta);
+  lsSet(ACK,String(Date.now()));
+  try{sessionStorage.setItem('bk_restored',fmt(rec.t))}catch(e){}
+  location.reload();
+}
+async function dlSnap(id){
+  const d=await getData(id),L=await list(),rec=L.find(x=>x.id===id)||{};if(!d)return;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(JSON.parse(d.state),null,2)],{type:'application/json'}));
+  a.download='POINT_SAUVEGARDE_'+slug(rec.school)+'_'+new Date(rec.t||Date.now()).toISOString().slice(0,10)+'.json';
+  document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),500);
+}
+
+/* ---------- carte « Paramètres » ---------- */
+const KIND={auto:['Automatique','#e0f2fe','#075985'],manual:['Manuel','#dcfce7','#166534'],avant:['Avant action','#fef3c7','#92400e'],urgence:['Urgence','#fee2e2','#991b1b']};
+async function render(){
+  const box=E('bk-auto-card');if(!box)return;
+  const u=usage(),L=await list().catch(()=>null),secs=sections(),bp=bigPhotos(),undo=(lsGet(KU)||'').length;
+  let persisted=null;try{if(navigator.storage&&navigator.storage.persisted)persisted=await navigator.storage.persisted()}catch(e){}
+  const col=u.pct>=92?'#dc2626':(u.pct>=80?'#f59e0b':'#10b981');
+  let h='<div class="bg-white border border-slate-200 rounded-xl p-4 space-y-3"><div class="font-bold text-slate-700"><i class="fa-solid fa-shield-halved text-emerald-600 mr-1"></i> Sauvegardes automatiques et mémoire de l\'appareil</div>';
+  h+='<div><div class="flex justify-between text-xs text-slate-600 mb-1"><span>Mémoire utilisée (estimation)</span><b>'+mo(u.tot)+' sur environ 5 Mo — '+u.pct+' %</b></div><div style="height:10px;background:#e2e8f0;border-radius:6px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,u.pct)+'%;background:'+col+'"></div></div>';
+  h+='<div class="text-[11px] text-slate-500 mt-1">'+secs.slice(0,4).filter(s=>s[1]>2000).map(s=>H(SEC[s[0]]||s[0])+' '+mo(s[1])).join(' · ')+(undo>2000?' · Copie d\'annulation de transfert '+mo(undo):'')+'</div>';
+  if(u.pct>=80)h+='<div class="text-xs mt-1" style="color:'+col+'"><b>'+(u.pct>=92?'Presque pleine : ':'Attention : ')+'</b>libérez de l\'espace ci-dessous.</div>';
+  if(bp.n||undo>2000)h+='<div class="flex flex-wrap gap-2 mt-2">'+(bp.n?'<button data-bkact="shrink" class="bg-white border border-slate-300 hover:bg-slate-100 px-3 py-1.5 rounded-lg text-xs font-semibold">🖼️ Réduire '+bp.n+' photo(s) trop lourde(s) <span class="text-slate-500">(≈ '+mo(Math.max(0,bp.save))+' libérés)</span></button>':'')+(undo>2000?'<button data-bkact="undodel" class="bg-white border border-slate-300 hover:bg-slate-100 px-3 py-1.5 rounded-lg text-xs font-semibold">🗑️ Supprimer la copie d\'annulation du dernier transfert <span class="text-slate-500">('+mo(undo)+')</span></button>':'')+'</div>';
+  h+='</div><div><div class="flex items-center justify-between mb-1"><b class="text-sm text-slate-700">Points de restauration</b><button data-bkact="now" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold">➕ Créer un point maintenant</button></div>';
+  if(L===null||unavailable)h+='<div class="text-xs bg-amber-50 border border-amber-300 text-amber-800 rounded p-2">Les sauvegardes automatiques ne sont pas disponibles sur ce navigateur (mode privé ou stockage bloqué). Utilisez le bouton « Sauvegarder » (fichier).</div>';
+  else if(!L.length)h+='<div class="text-xs text-slate-500">Aucun point pour le moment. Le premier est créé automatiquement dès que vous avez saisi des données.</div>';
+  else h+='<div class="space-y-1.5">'+L.map(x=>{const k=KIND[x.kind]||KIND.auto;return '<div class="flex flex-wrap items-center gap-2 border rounded-lg p-2 text-xs"><span style="background:'+k[1]+';color:'+k[2]+';padding:1px 8px;border-radius:99px;font-weight:600">'+k[0]+'</span><span class="font-semibold">'+fmt(x.t)+'</span><span class="text-slate-500 flex-1 min-w-[160px]">'+H(x.reason)+' · '+x.n.el+' él. · '+x.n.en+' ens. · '+x.n.pa+' paiem. · '+mo(x.size)+'</span><button data-bkact="restore" data-id="'+x.id+'" class="bg-slate-900 text-white px-2.5 py-1 rounded-md font-semibold">↩️ Restaurer</button><button data-bkact="dl" data-id="'+x.id+'" class="bg-white border border-slate-300 px-2 py-1 rounded-md" title="Télécharger ce point en fichier">⬇</button><button data-bkact="del" data-id="'+x.id+'" class="bg-white border border-slate-300 text-red-600 px-2 py-1 rounded-md" title="Supprimer ce point">✕</button></div>'}).join('')+'</div>';
+  h+='</div><p class="text-[11px] text-slate-500">Un point est créé automatiquement (au plus toutes les 6 h, seulement si les données ont changé) et avant chaque transfert, restauration ou réinitialisation. On garde les '+MAX_AUTO+' derniers automatiques et '+MAX_OTHER+' autres. <b>Ces copies restent sur cet appareil</b> : elles protègent des erreurs et des données abîmées, pas d\'un téléphone perdu ou cassé. Pour cela, utilisez aussi « Sauvegarder » (fichier) ou le Transfert.'+(persisted===false?' Stockage non protégé par le navigateur : il peut être vidé si l\'appareil manque de place.':'')+'</p></div>';
+  box.innerHTML=h;
+}
+async function act(a,id){
+  if(a==='now'){const r=await snap('Point créé manuellement','manual');if(r.skipped==='identique')alert('Aucun changement depuis le point du '+fmt(r.at)+' : vos données actuelles sont déjà protégées.');else if(r.err)alert("Impossible de créer le point (stockage du navigateur indisponible). Utilisez « Sauvegarder » (fichier).");render()}
+  else if(a==='restore')restore(id);
+  else if(a==='dl')dlSnap(id);
+  else if(a==='del'){if(confirm('Supprimer ce point de restauration ?')){await del(id);render()}}
+  else if(a==='undodel'){if(confirm('Supprimer la copie d\'annulation du dernier transfert ? Vous ne pourrez plus annuler ce transfert (vos autres points de restauration restent).')){try{localStorage.removeItem(KU)}catch(e){}check(false);render()}}
+  else if(a==='shrink'){
+    const bp=bigPhotos();if(!confirm('Réduire '+bp.n+' photo(s) à la taille standard de l\'application (180 px) ? Un point de restauration est créé avant.'))return;
+    await snap('Avant réduction des photos','avant');
+    const r=await shrinkPhotos();
+    if(r.done){try{saveStateToStorage()}catch(e){}alert(r.done+' photo(s) réduite(s) : '+mo(r.freed)+' libérés.')}else alert('Aucune photo à réduire.');
+    check(false);render();
+  }
+  else if(a==='export'){try{exportData()}catch(e){}}
+  else if(a==='open')openCard();
+  else if(a==='later'){try{sessionStorage.setItem('bkq_ack',String(usage().pct))}catch(e){}const b=E('bk-quota');if(b)b.remove()}
+  else if(a==='ignore'){lsSet(ACK,String(Date.now()));const b=E('bk-recover');if(b)b.remove()}
+  else if(a==='recover'){restore(id)}
+}
+function openCard(){try{switchTab('params')}catch(e){}setTimeout(()=>{const c=E('bk-auto-card');if(c)c.scrollIntoView({behavior:'smooth',block:'center'})},350);const b=E('bk-quota');if(b&&b.dataset.keep!=='1')b.remove()}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-bkact]');if(b)act(b.dataset.bkact,b.dataset.id?+b.dataset.id:undefined)});
+
+/* ---------- récupération si les données ont disparu ---------- */
+async function recoveryCheck(){
+  try{
+    if((appState.eleves||[]).length||(appState.enseignants||[]).length)return;
+    const L=await list(),ack=+(lsGet(ACK)||0),best=L.find(x=>x.n&&x.n.el>0&&x.t>ack);
+    if(!best)return;
+    banner('bk-recover','<span style="flex:1;min-width:220px">🛟 <b>Aucun élève trouvé</b> sur cet appareil, alors qu\'une sauvegarde automatique du <b>'+fmt(best.t)+'</b> en contient <b>'+best.n.el+'</b>. Voulez-vous la récupérer ?</span><button data-bkact="recover" data-id="'+best.id+'" style="padding:6px 12px;border-radius:8px;font-weight:600;background:#0f172a;color:#fff">Récupérer ce point</button>'+bbtn('ignore','Non, c\'est voulu'),'blue');
+  }catch(e){}
+}
+
+/* ---------- branchements ---------- */
+let chkT=null;
+const _sv=window.saveStateToStorage;
+if(typeof _sv==='function')window.saveStateToStorage=function(){
+  if(restoring)return;
+  const r=_sv.apply(this,arguments);
+  clearTimeout(chkT);chkT=setTimeout(()=>check(false),2500);
+  return r;
+};
+const _sw=window.switchTab;
+if(typeof _sw==='function')window.switchTab=function(id){const r=_sw.apply(this,arguments);if(id==='params')setTimeout(render,50);return r};
+['importData','resetAllEleves'].forEach(n=>{
+  const f=window[n];if(typeof f!=='function')return;
+  window[n]=function(){
+    snap(n==='importData'?"Avant restauration d'un fichier":'Avant réinitialisation des élèves','avant');
+    const r=f.apply(this,arguments);
+    if(n==='resetAllEleves'&&!(appState.eleves||[]).length)lsSet(ACK,String(Date.now()));
+    return r;
+  };
+});
+window.addEventListener('load',()=>{
+  setTimeout(async()=>{
+    try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
+    let rs=null;try{rs=sessionStorage.getItem('bk_restored');sessionStorage.removeItem('bk_restored')}catch(e){}
+    if(rs)banner('bk-ok','<span style="flex:1">✅ Sauvegarde du <b>'+H(rs)+'</b> restaurée. Vos données d\'avant restent disponibles dans « Points de restauration » (Paramètres).</span>'+bbtn('okclose','Fermer'),'blue');
+    await recoveryCheck();
+    check(false);
+    snap('Sauvegarde automatique','auto').then(render);
+    render();
+  },3500);
+});
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-bkact="okclose"]');if(b){const x=E('bk-ok');if(x)x.remove()}});
+document.addEventListener('visibilitychange',()=>{
+  if(restoring)return;
+  if(document.hidden)snap('Sauvegarde automatique','auto');
+  else check(false);
+});
+window.sslBackup={snap,list,restore,render,usage,open:openCard};
+})();
+</script>
+<script>
+/* === Couche d'impression commune : toutes les pages imprimées / PDF === */
+(function(){
+'use strict';
+const E=id=>document.getElementById(id);
+const css=`@media print{
+/* 1. Le cadre de l'application (plein écran, défilement masqué) ne doit pas limiter l'impression à une seule page */
+html,body{height:auto!important;min-height:0!important;overflow:visible!important}
+body:not(.zp){display:block!important}
+body:not(.zp)>div.overflow-hidden,body:not(.zp) main{display:block!important;height:auto!important;max-height:none!important;overflow:visible!important}
+body:not(.zp) main{padding:0!important}
+body:not(.zp) aside{display:none!important}
+/* 2. Jamais de ligne de tableau coupée en deux ; en-têtes de colonnes répétés sur chaque page */
+tr,.bulletin-sheet img,.pq-keep{break-inside:avoid;page-break-inside:avoid}
+thead{display:table-header-group}tfoot{display:table-footer-group}
+h1,h2,h3,h4{break-after:avoid;page-break-after:avoid}
+/* 3. Un bulletin = une page */
+.bulletin-sheet{margin-bottom:0!important;break-after:page;page-break-after:always}
+.bulletin-sheet:last-child{break-after:auto;page-break-after:auto}
+}`;
+const st=document.createElement('style');st.id='pq-css';st.textContent=css;document.head.appendChild(st);
+
+/* 4. Le bloc signature + cachet reste d'un seul tenant */
+const _df=window.docFoot;
+if(typeof _df==='function')window.docFoot=function(){return '<div class="pq-keep" style="break-inside:avoid;page-break-inside:avoid">'+_df.apply(this,arguments)+'</div>'};
+
+/* 5. Titre du document (rappel en haut des pages suivantes) : lu dans le document envoyé à l'impression */
+let runTitle='';
+const _pz=window.printZone;
+if(typeof _pz==='function')window.printZone=function(html){
+  try{
+    const m=/dashed #666[^>]*>([\s\S]*?)<\/div>/.exec(String(html));
+    runTitle=m?m[1].replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim().slice(0,90):'';
+  }catch(e){runTitle=''}
+  return _pz.apply(this,arguments);
+};
+
+/* 6. Zones de marge (Chrome/Edge 131+) : pied de page et numéros hors du contenu, donc sans recouvrement */
+const chromium=(()=>{try{const b=(navigator.userAgentData&&navigator.userAgentData.brands||[]).filter(x=>/Chromium/i.test(x.brand));if(b.length)return +b[0].version;const m=/Chrome\/(\d+)/.exec(navigator.userAgent);return m?+m[1]:0}catch(e){return 0}})();
+const marginBoxes=chromium>=131;
+const qs=s=>String(s||'').replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/[\r\n]+/g,' ');
+const isZ=()=>document.body.classList.contains('zp');
+const ownMargin=()=>[...document.querySelectorAll('style')].some(s=>s.id!=='pq-page'&&/@page\b[^{]*\{[^}]*margin\s*:/i.test(s.textContent)); /* le document impose sa propre marge : on la respecte */
+function batch(){ /* lots de documents individuels (bulletins, reçus, cartes…) : pas de « Page X / Y » */
+  if(isZ())return document.querySelectorAll('#print-zone .pz-page').length>=4||document.querySelectorAll('#print-zone .b2-page').length>=2;
+  return !!document.querySelector('.bulletin-sheet')||(E('tab-bulletins')&&!E('tab-bulletins').classList.contains('hidden'));
+}
+function pageStyle(){
+  if(!marginBoxes)return ''; /* navigateur sans zones de marge : comportement d'origine, rien n'est modifié */
+  const p=(typeof appState!=='undefined'&&appState.params)||{},zp=isZ(),nb=batch();
+  const left=String(p.nomEcole||'').slice(0,48),right=[runTitle,p.anneeScolaire?('Année '+p.anneeScolaire):''].filter(Boolean).join(' — ');
+  const foot=(E('print-footer')&&E('print-footer').textContent||'').replace(/\s+/g,' ').trim();
+  let s='@page{'+(ownMargin()?'':('margin-bottom:12mm;'+(zp?'':'margin-top:10mm;margin-left:10mm;margin-right:10mm;')));
+  if(marginBoxes){
+    if(foot)s+='@bottom-center{content:"'+qs(foot)+'";font:600 7px Arial,sans-serif;color:#000;vertical-align:middle;white-space:nowrap}';
+    if(!nb)s+='@bottom-right{content:"Page " counter(page) " / " counter(pages);font:600 8px Arial,sans-serif;color:#000;vertical-align:middle;text-align:right;padding-right:2mm}'
+         +'@top-left{content:"'+qs(left)+'";font:600 7.5px Arial,sans-serif;color:#444;vertical-align:bottom;padding-bottom:1mm;white-space:nowrap}'
+         +'@top-right{content:"'+qs(right)+'";font:600 7.5px Arial,sans-serif;color:#444;vertical-align:bottom;text-align:right;padding-bottom:1mm;white-space:nowrap}';
+  }
+  s+='}';
+  if(marginBoxes&&!nb)s+='@page:first{@top-left{content:none}@top-right{content:none}}';
+  if(marginBoxes)s+='@media print{html body #print-footer,html body.zp>#print-footer{display:none!important}#bulletin-paper,#passage-paper,#stats-paper{margin-bottom:0!important}.pz-page{padding-bottom:0!important}}';
+  return s;
+}
+/* 7. Un bulletin qui dépasse la page est réduit pour tenir sur une page (mesure dans une zone de la largeur exacte d'une page A4) */
+const zoomed=[];
+function fitSheets(){
+  const sheets=[...document.querySelectorAll('.bulletin-sheet')].filter(x=>x.offsetParent!==null);
+  if(!sheets.length)return;
+  const MM=96/25.4,W=Math.floor(190*MM),H=Math.floor((297-10-12)*MM)-4,par=sheets[0].parentElement,keep=par.style.cssText;
+  sheets.forEach(s=>{s.style.zoom='';s.style.marginBottom='0'});
+  /* on mesure les vrais bulletins, en place, avec la largeur exacte d'une page A4 ; réduire élargit aussi la zone de texte, d'où l'itération */
+  const hMax=w=>{par.style.cssText=keep+';width:'+Math.round(w)+'px;max-width:none;margin:0';let m=0;for(const s of sheets){const h=s.getBoundingClientRect().height;if(h>m)m=h}return m};
+  try{
+    let h=hMax(W);
+    if(h>H){
+      let z=H/h;
+      for(let i=0;i<8;i++){h=hMax(W/z)*z;if(h<=H*0.95)break;z*=H*0.95/h}
+      z=Math.max(0.5,z).toFixed(4);
+      sheets.forEach(s=>{zoomed.push([s,'']);s.style.zoom=z});
+    }
+  }finally{par.style.cssText=keep;sheets.forEach(s=>{s.style.marginBottom=''})}
+}
+window.addEventListener('beforeprint',()=>{
+  let s=E('pq-page');if(s)s.remove();
+  s=document.createElement('style');s.id='pq-page';s.textContent=pageStyle();document.head.appendChild(s); /* en dernier : l'emporte sur les marges propres à chaque document */
+  try{fitSheets()}catch(e){}
+});
+window.addEventListener('afterprint',()=>{
+  const s=E('pq-page');if(s)s.remove();runTitle='';
+  while(zoomed.length){const z=zoomed.pop();try{z[0].style.zoom=z[1]}catch(e){}}
+});
+window.sslPrint={pageStyle,marginBoxes};
 })();
 </script>
 </body>
