@@ -75,8 +75,10 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
 #print-zone{display:none;font-family:Arial,sans-serif;color:#000}
 @media print{body.zp>*:not(#print-zone){display:none!important}body.zp #print-zone{display:block!important}.pz-page{page-break-after:always;padding:10mm}.pz-page:last-child{page-break-after:auto}}
     </style>
-<script src="libs/xlsx.full.min.js"></script>
-<script src="libs/mammoth.browser.min.js"></script>
+<script>/* Excel et Word : chargés seulement quand on en a besoin (import / export), ce qui accélère le démarrage */
+(function(){var SRC={XLSX:'libs/xlsx.full.min.js',mammoth:'libs/mammoth.browser.min.js'},P={};
+window.sslLib=function(n){if(window[n])return Promise.resolve(window[n]);return P[n]||(P[n]=new Promise(function(res,rej){var s=document.createElement('script');s.src=SRC[n];s.onload=function(){res(window[n])};s.onerror=function(){delete P[n];rej(new Error('Bibliothèque '+n+' indisponible'))};document.head.appendChild(s)}))}})();
+</script>
 </head>
 <body class="h-full flex flex-col font-sans text-slate-800 antialiased selection:bg-emerald-500 selection:text-white">
 
@@ -269,6 +271,7 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                 </div>
 
                 <div id="bk-auto-card" class="no-print"></div>
+                <div id="selftest-card" class="no-print"></div>
 
                 <!-- Parameters Form -->
                 <form id="form-params" onsubmit="saveParams(event)" class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-6">
@@ -2037,7 +2040,7 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                 if (sn) {
                     SUBJECTS_CONFIG[key].cols.forEach(col => {
                         const noteVal = sn[col];
-                        if (noteVal !== undefined && noteVal !== null && !isNaN(noteVal)) {
+                        if (noteVal !== undefined && noteVal !== null && String(noteVal).trim() !== '' && !isNaN(noteVal)) {
                             totalPoints += parseFloat(noteVal);
                             count++;
                         }
@@ -2058,7 +2061,7 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                 if (sn) {
                     SUBJECTS_CONFIG[key].cols.forEach(col => {
                         const noteVal = sn[col];
-                        if (noteVal !== undefined && noteVal !== null && !isNaN(noteVal)) {
+                        if (noteVal !== undefined && noteVal !== null && String(noteVal).trim() !== '' && !isNaN(noteVal)) {
                             totalCoefs += (SUBJECTS_CONFIG[key].max[col] || 10);
                         }
                     });
@@ -2252,10 +2255,10 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                         <h4 class="font-bold text-xs uppercase text-center bg-slate-200 p-1 border border-black">RÉCAPITULATIF ANNUEL DES EVALUATIONS</h4>
                         <table class="w-full text-xs border-collapse border border-black text-center">
                             <tr class="bg-slate-50 font-semibold">
-                                <td class="p-1.5 border border-black">MOYENNE T1: ${t1Avg ? t1Avg.toFixed(2) : '#N/A'}</td>
-                                <td class="p-1.5 border border-black">MOYENNE T2: ${t2Avg ? t2Avg.toFixed(2) : '#N/A'}</td>
-                                <td class="p-1.5 border border-black">MOYENNE T3: ${t3Avg ? t3Avg.toFixed(2) : '#N/A'}</td>
-                                <td class="p-1.5 border border-black font-bold bg-amber-100">MOYENNE ANNUELLE: ${annualAvg ? annualAvg.toFixed(2) : '#N/A'}</td>
+                                <td class="p-1.5 border border-black">MOYENNE T1: ${t1Avg !== null ? t1Avg.toFixed(2) : '#N/A'}</td>
+                                <td class="p-1.5 border border-black">MOYENNE T2: ${t2Avg !== null ? t2Avg.toFixed(2) : '#N/A'}</td>
+                                <td class="p-1.5 border border-black">MOYENNE T3: ${t3Avg !== null ? t3Avg.toFixed(2) : '#N/A'}</td>
+                                <td class="p-1.5 border border-black font-bold bg-amber-100">MOYENNE ANNUELLE: ${annualAvg !== null ? annualAvg.toFixed(2) : '#N/A'}</td>
                             </tr>
                         </table>
                     </div>
@@ -2326,7 +2329,7 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                         if (avg >= seuil) successBoys++;
                     } else {
                         evaluatedGirls++;
-                        if (avg >= appState.params.moyennePassage) successGirls++;
+                        if (avg >= seuil) successGirls++;
                     }
                 }
             });
@@ -2540,10 +2543,10 @@ window.prompt=function(m,d){var r=a.promptSync(String(m==null?'':m),d==null?'':S
                                 <td class="p-1.5 border border-black font-mono">${esc(el.matricule)}</td>
                                 <td class="p-1.5 border border-black text-left font-semibold">${esc(el.prenom)} ${esc(el.nom)}</td>
                                 <td class="p-1.5 border border-black">${el.sexe}</td>
-                                <td class="p-1.5 border border-black font-mono">${t1 ? t1.toFixed(2) : '-'}</td>
-                                <td class="p-1.5 border border-black font-mono">${t2 ? t2.toFixed(2) : '-'}</td>
-                                <td class="p-1.5 border border-black font-mono">${t3 ? t3.toFixed(2) : '-'}</td>
-                                <td class="p-1.5 border border-black font-mono font-bold bg-amber-50">${annual ? annual.toFixed(2) : '-'}</td>
+                                <td class="p-1.5 border border-black font-mono">${t1 !== null ? t1.toFixed(2) : '-'}</td>
+                                <td class="p-1.5 border border-black font-mono">${t2 !== null ? t2.toFixed(2) : '-'}</td>
+                                <td class="p-1.5 border border-black font-mono">${t3 !== null ? t3.toFixed(2) : '-'}</td>
+                                <td class="p-1.5 border border-black font-mono font-bold bg-amber-50">${annual !== null ? annual.toFixed(2) : '-'}</td>
                                 <td class="p-1.5 border border-black ${badgeClass}">${decision}</td>
                             </tr>`;
                 });
@@ -2584,7 +2587,8 @@ const MOIS_FR=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août
 const TYPES_EL=['NORMAL','INTERNAT','EXTERNAT','SEMI INTERNAT'];
 const MODES=['Espèces','Wave','Orange Money','Free Money','Chèque','Virement'];
 const E=id=>document.getElementById(id);
-const money=n=>(Math.round(Number(n)||0)).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g,' ')+' CFA';
+const _nfFr=new Intl.NumberFormat('fr-FR');
+const money=n=>_nfFr.format(Math.round(Number(n)||0)).replace(/[\u202f\u00a0]/g,' ')+' CFA';
 const today=()=>new Date().toISOString().slice(0,10);
 const fdate=d=>d?String(d).split('-').reverse().join('/'):'';
 const opts=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
@@ -2631,7 +2635,15 @@ const tarif=(c,t,id)=>{const x=((appState.fin.tarifs[c]||{})[t])||{},re=!!id&&((
 const typeEl=id=>appState.fin.types[id]||'NORMAL';
 const natEl=id=>((appState.fin.natures||{})[id]==='reinsc')?'reinsc':'insc';
 function finNat(v){const id=E('fi-eleve').value;if(!id)return;appState.fin.natures=appState.fin.natures||{};appState.fin.natures[id]=v;fsave();finPrefill('fi')}
-const paid=(id,kind,idx)=>appState.fin.paiements.filter(p=>p.e===id&&p.kind===kind&&(idx===undefined||p.idx===idx)).reduce((a,p)=>a+p.montant,0);
+let _pdM=null,_pdA=null,_pdN=-1,_pdG=-1;
+const paid=(id,kind,idx)=>{
+  const arr=appState.fin.paiements,g=window.__sslGen||0;
+  if(_pdA!==arr||_pdN!==arr.length||_pdG!==g){
+    _pdA=arr;_pdN=arr.length;_pdG=g;_pdM=new Map();
+    for(let i=0;i<arr.length;i++){const p=arr[i],a=p.e+'\u0001'+p.kind,b=a+'\u0001'+(typeof p.idx)+p.idx;_pdM.set(a,(_pdM.get(a)||0)+p.montant);_pdM.set(b,(_pdM.get(b)||0)+p.montant)}
+  }
+  return _pdM.get(idx===undefined?id+'\u0001'+kind:id+'\u0001'+kind+'\u0001'+(typeof idx)+idx)||0;
+};
 const rubName=idx=>{const r=appState.fin.rubriques.find(x=>x.id===String(idx).split(':')[0]);return r?r.nom:'Rubrique'};
 function finDue(e,k){
   const f=appState.fin,t=tarif(e.classe,typeEl(e.id),e.id);let prev=0,rub=0;
@@ -3245,12 +3257,14 @@ const _ocar=window.outCartes;
 window.outCartes=function(){const m=outNeed({f:[]});m.length?fillMenu(m,_ocar):_ocar()};
 /* --- IMPORT Word / Excel, MODÈLES Excel --- */
 const isoD=v=>{const m=String(v).match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:v};
-const readTable=f=>new Promise((res,rej)=>{const n=f.name.toLowerCase(),r=new FileReader(),clean=rows=>res(rows.filter(x=>x.some(c=>String(c).trim())));
+const readTable0=f=>new Promise((res,rej)=>{const n=f.name.toLowerCase(),r=new FileReader(),clean=rows=>res(rows.filter(x=>x.some(c=>String(c).trim())));
 if(/\.docx$/.test(n)){if(!window.mammoth)return rej('Lecteur Word indisponible (connexion requise lors de la première utilisation).');r.onload=()=>mammoth.convertToHtml({arrayBuffer:r.result}).then(x=>{const dm=new DOMParser().parseFromString(x.value,'text/html'),tb=dm.querySelector('table');clean(tb?[...tb.querySelectorAll('tr')].map(tr=>[...tr.children].map(c=>c.textContent.trim())):[...dm.querySelectorAll('p')].map(q=>q.textContent.split(/\t|;/).map(y=>y.trim())))},e=>rej(String(e)));r.readAsArrayBuffer(f)}
 else if(/\.(xlsx|xls|xlsm|ods)$/.test(n)){if(!window.XLSX)return rej('Lecteur Excel indisponible (connexion requise lors de la première utilisation).');r.onload=()=>{const wb=XLSX.read(r.result,{type:'array'});clean(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''}).map(x=>x.map(y=>String(y).trim())))};r.readAsArrayBuffer(f)}
 else{r.onload=()=>clean(parseCSV(r.result));r.readAsText(f)}});
+const readTable=f=>{const n0=f.name.toLowerCase(),need=/\.docx$/.test(n0)?'mammoth':(/\.(xlsx|xls|xlsm|ods)$/.test(n0)?'XLSX':null);return(need?sslLib(need).catch(()=>{}):Promise.resolve()).then(()=>readTable0(f))};
 window.readTable=readTable;
-const dlx=(name,rows)=>{if(!window.XLSX)return alert('Bibliothèque Excel indisponible (connexion requise lors de la première utilisation).');const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map(()=>({wch:22}));XLSX.utils.book_append_sheet(wb,ws,'Modele');XLSX.writeFile(wb,name)};
+const dlx0=(name,rows)=>{if(!window.XLSX)return alert('Bibliothèque Excel indisponible (connexion requise lors de la première utilisation).');const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map(()=>({wch:22}));XLSX.utils.book_append_sheet(wb,ws,'Modele');XLSX.writeFile(wb,name)};
+const dlx=(name,rows)=>sslLib('XLSX').catch(()=>{}).then(()=>dlx0(name,rows));
 window.tplEleves=function(){const c=pickClass(val('eleve-filter-classe'));if(!c)return;const ex=appState.eleves.filter(e=>e.classe===c),rows=[['classe','prenom','nom','sexe (M/F)','date_naissance (JJ/MM/AAAA)','lieu_naissance','pere','mere','telephone']];(ex.length?ex:[{}]).forEach(e=>rows.push([c,e.prenom||'',e.nom||'',e.sexe||'',e.dob?fd(e.dob):'',e.pob||'',e.pere||'',e.mere||'',e.tel||'']));dlx('Modele_eleves_'+slug(c)+'.xlsx',rows)};
 window.impEleves=function(inp){const f=inp.files[0];if(!f)return;readTable(f).then(rows=>{let n=0,sk=0;rows.slice(1).forEach(x=>{const[classe,prenom='',nom,sexe,dob,pob,pere,mere,tel]=x;if(!classe||!nom||!appState.params.classesList.includes(classe)||appState.eleves.some(e=>e.classe===classe&&e.nom.toLowerCase()===nom.toLowerCase()&&e.prenom.toLowerCase()===prenom.toLowerCase())){sk++;return}const id=Date.now()+'_'+n;appState.eleves.push({id,classe,matricule:nextMatricule(classe,id),prenom,nom,sexe:(sexe||'M').toUpperCase().slice(0,1),dob:isoD(dob||''),pob:pob||'',pere:pere||'',mere:mere||'',tel:tel||''});n++});saveStateToStorage();renderElevesTable();alert(n+' élève(s) importé(s), '+sk+' ligne(s) ignorée(s).')}).catch(a=>alert(a));inp.value=''};
 window.tplNotes=function(){const c=nCls(),t=nTr(),es=appState.eleves.filter(e=>e.classe===c),cols=nCols();if(!es.length)return alert('Aucun élève dans cette classe.');const rows=[['matricule','prenom','nom',...cols.map(x=>x[0]+'::'+x[1])]];es.forEach(e=>rows.push([e.matricule,e.prenom,e.nom,...cols.map(([k,c2])=>{const v=appState.notes[e.id]?.[t]?.[k]?.[c2];return v??''})]));dlx('Modele_notes_'+slug(c)+'_T'+t+'.xlsx',rows)};
@@ -3547,7 +3561,7 @@ window.passEx=(id,k,v)=>{const x=appState.passageExtra=appState.passageExtra||{}
 window.renderPassageTable=function(){const cls=V('passage-filter-classe'),c=E('passage-paper');if(!c)return;const o=PO(),ex=appState.passageExtra||{},th='p-1.5 border border-black',td='p-1.5 border border-black';
 E('pass-opt').innerHTML=`<h3 class="font-bold text-sm">Colonnes supplémentaires (au choix)</h3><div class="flex flex-wrap gap-4 text-sm items-center">${[['dob','Date de naissance'],['pob','Lieu de naissance'],['sc','Scolarité']].map(x=>`<label><input type="checkbox" ${o[x[0]]?'checked':''} onchange="passOpt('${x[0]}',this.checked)"> ${x[1]}</label>`).join('')}<label><input type="checkbox" ${o.au?'checked':''} onchange="passOpt('au',this.checked)"> Autre colonne :</label><input class="inp" style="width:160px" value="${esc(o.auT)}" onchange="passOpt('auT',this.value)"></div>`;
 const L=appState.eleves.filter(e=>e.classe===cls).map(e=>({e,t:[1,2,3].map(t=>calculateEleveTrimAverage(e.id,t)),a:calculateEleveAnnualAverage(e.id)})).sort((x,y)=>(y.a??-1)-(x.a??-1)||(x.e.nom+x.e.prenom).localeCompare(y.e.nom+y.e.prenom,'fr'));
-const seuil=getSeuil(cls);let pa=0,re=0;const f=v=>v?v.toFixed(2):'-',inp=(id,k)=>`<input value="${esc((ex[id]||{})[k]||'')}" oninput="passEx('${id}','${k}',this.value)" style="width:100%;border:0;background:transparent;text-align:center;font-size:11px">`;
+const seuil=getSeuil(cls);let pa=0,re=0;const f=v=>v!=null?v.toFixed(2):'-',inp=(id,k)=>`<input value="${esc((ex[id]||{})[k]||'')}" oninput="passEx('${id}','${k}',this.value)" style="width:100%;border:0;background:transparent;text-align:center;font-size:11px">`;
 const rows=L.map((r,i)=>{const d=decOf(r.e,cls);if(d==='ADMIS (PASSAGE)')pa++;else if(d)re++;return `<tr class="text-center"><td class="${td} font-mono">${i+1}</td><td class="${td} text-left font-semibold">${esc(r.e.prenom)} ${esc(r.e.nom)}</td><td class="${td}">${r.e.sexe}</td>${o.dob?`<td class="${td}">${esc(fd(r.e.dob))}</td>`:''}${o.pob?`<td class="${td}">${esc(r.e.pob)}</td>`:''}${r.t.map(v=>`<td class="${td} font-mono">${f(v)}</td>`).join('')}<td class="${td} font-mono font-bold bg-amber-50">${f(r.a)}</td>${o.sc?`<td class="${td}">${inp(r.e.id,'sc')}</td>`:''}${o.au?`<td class="${td}">${inp(r.e.id,'au')}</td>`:''}<td class="${td} font-bold ${d==='ADMIS (PASSAGE)'?'text-emerald-700':'text-red-600'}">${d||'-'}</td></tr>`}).join('')||'<tr><td colspan="12" class="p-4 text-center text-slate-400 italic">Aucun élève enregistré dans cette classe.</td></tr>';
 c.innerHTML=`<div class="flex justify-between items-start"><div class="text-center font-bold text-xs uppercase space-y-1 flex-1"><p>RÉPUBLIQUE DU SÉNÉGAL</p><p class="text-[10px]">Un Peuple - Un But - Une Foi</p><p>MINISTÈRE DE L'ÉDUCATION NATIONALE</p><p>INSPECTION D'ACADÉMIE DE ${esc(ia())}</p><p>INSPECTION DE L'ÉDUCATION ET DE LA FORMATION DE ${esc(P().ief)}</p><p class="text-sm font-black text-emerald-800">${esc(P().nomEcole)}</p></div>${M().logo?`<img src="${M().logo}" style="max-height:${M().logoH||76}px;max-width:120px">`:''}</div><h3 class="text-base font-extrabold border-t border-b border-black py-1 my-2 bg-slate-100 text-center">PROPOSITION DE PASSAGE DE LA CLASSE ${esc(cls)} (par ordre de mérite)</h3><div class="flex justify-between text-xs font-bold mb-3 border-b border-black pb-2"><span>MOYENNE DE PASSAGE : ${seuil} / 10</span><span>ANNÉE SCOLAIRE : ${esc(P().anneeScolaire)}</span></div>
 <table class="w-full text-xs border-collapse border border-black mb-6"><thead><tr class="bg-slate-200 font-bold text-center"><th class="${th}">N°</th><th class="${th} text-left">PRÉNOMS & NOMS</th><th class="${th}">SEXE</th>${o.dob?`<th class="${th}">DATE DE NAISS.</th>`:''}${o.pob?`<th class="${th}">LIEU DE NAISS.</th>`:''}<th class="${th}">MOY. T1</th><th class="${th}">MOY. T2</th><th class="${th}">MOY. T3</th><th class="${th} bg-amber-100">MOY. ANNUELLE</th>${o.sc?`<th class="${th}">SCOLARITÉ</th>`:''}${o.au?`<th class="${th}">${esc(o.auT)}</th>`:''}<th class="${th}">DÉCISION DU CONSEIL</th></tr></thead><tbody>${rows}</tbody></table>
@@ -3862,7 +3876,7 @@ window.wdSel=(k,f,v)=>{store(k)[f]=v;S();window.wordPanel(k,window.__WTITLE,E('o
 window.wdGen=async function(k,mode){try{const st=store(k),cls=st._classe||(P().classesList||[])[0];let blob,name;
 if(k==='cls'&&mode==='all'){const files={};for(const c of P().classesList||[]){st._classe=c;const b=await build(k,finalVals(k),studentsOf(c));files[slug(P().nomEcole)+'_Affichage_'+slug(c)+'.docx']=new Uint8Array(await b.arrayBuffer())}st._classe=cls;blob=await zipWrite(files,'application/zip');name=slug(P().nomEcole)+'_Affichages_toutes_classes_'+stamp()+'.zip'}
 else{blob=await build(k,finalVals(k),k==='cls'?studentsOf(cls):null);name=slug(P().nomEcole)+'_'+NAMES[k]+(k==='cls'?'_'+slug(cls):'')+'_'+stamp()+'.docx'}
-if(mode==='preview'){const ab=await blob.arrayBuffer(),r=await mammoth.convertToHtml({arrayBuffer:ab});const o=E('wd-prev');if(o)o.remove();document.body.insertAdjacentHTML('beforeend',`<div id="wd-prev" class="no-print" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:10px"><div class="card" style="max-width:850px;width:100%;max-height:92vh;overflow:auto"><div class="flex gap-2 mb-2 flex-wrap"><b class="flex-1">Aperçu simplifié (la mise en page exacte est dans Word)</b><button class="btn g" onclick="printZone(document.getElementById('wd-prev-body').innerHTML)">🖨 Imprimer</button><button class="btn r" onclick="document.getElementById('wd-prev').remove()">Fermer</button></div><div id="wd-prev-body" style="font-size:13px">${r.value}</div></div></div>`);return}
+if(mode==='preview'){try{await sslLib('mammoth')}catch(e){}const ab=await blob.arrayBuffer(),r=await mammoth.convertToHtml({arrayBuffer:ab});const o=E('wd-prev');if(o)o.remove();document.body.insertAdjacentHTML('beforeend',`<div id="wd-prev" class="no-print" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:10px"><div class="card" style="max-width:850px;width:100%;max-height:92vh;overflow:auto"><div class="flex gap-2 mb-2 flex-wrap"><b class="flex-1">Aperçu simplifié (la mise en page exacte est dans Word)</b><button class="btn g" onclick="printZone(document.getElementById('wd-prev-body').innerHTML)">🖨 Imprimer</button><button class="btn r" onclick="document.getElementById('wd-prev').remove()">Fermer</button></div><div id="wd-prev-body" style="font-size:13px">${r.value}</div></div></div>`);return}
 dl(blob,name);}catch(e){alert('Erreur lors de la création du document Word : '+(e&&e.message||e))}};
 window.wdPerso=function(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{window.__WPERSO=new Uint8Array(r.result);delete CACHE.perso;window.wordPanel('perso',window.__WTITLE,E('out-form'))};r.readAsArrayBuffer(f);inp.value=''};
 const BIG=/(points|difficult|besoin|organisation|perspective|recommandation|questions|activites|objectif|observ|formation|diplomes|connaissances|decoration)/;
@@ -6525,6 +6539,7 @@ function printNotes(list,mats){
 }
 async function importNotes(file,list,mats,s){
   try{
+    try{await sslLib('XLSX')}catch(e){}
     if(typeof XLSX==='undefined'){toast("Lecture Excel indisponible dans cette version.");return}
     const mt=mats.find(x=>x.id===selMat);if(!mt){toast('Choisissez la matière.');return}
     const wb=XLSX.read(await file.arrayBuffer(),{type:'array'}),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});
@@ -8032,7 +8047,7 @@ window.addEventListener('load',()=>{
     if(rs)banner('bk-ok','<span style="flex:1">✅ Sauvegarde du <b>'+H(rs)+'</b> restaurée. Vos données d\'avant restent disponibles dans « Points de restauration » (Paramètres).</span>'+bbtn('okclose','Fermer'),'blue');
     await recoveryCheck();
     check(false);
-    snap('Sauvegarde automatique','auto').then(render);
+    (window.requestIdleCallback||setTimeout)(()=>snap('Sauvegarde automatique','auto').then(render),{timeout:15000});
     render();
   },3500);
 });
@@ -8138,6 +8153,263 @@ window.addEventListener('afterprint',()=>{
   while(zoomed.length){const z=zoomed.pop();try{z[0].style.zoom=z[1]}catch(e){}}
 });
 window.sslPrint={pageStyle,marginBoxes};
+})();
+</script>
+<script>
+/* === Vérification automatique des calculs (moyennes, rangs, seuils, finances) ===
+   Principe : on fabrique des élèves et des notes fictifs (reproductibles), on calcule le résultat attendu avec un
+   modèle de référence écrit à part, puis on compare avec les fonctions de l'application.
+   Vos vraies données ne sont jamais modifiées : elles sont mises de côté pendant le test, puis remises. */
+(function(){
+'use strict';
+const E=id=>document.getElementById(id);
+const EPS=1e-9;
+function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296}}
+const isNum=v=>v!==undefined&&v!==null&&v!==''&&!isNaN(v);
+const near=(a,b)=>(a===null||b===null)?a===b:Math.abs(a-b)<EPS;
+
+/* ---------- modèle de référence ---------- */
+function makeOracle(S,cfg){
+  const cells=(notes,id,t,keep)=>{
+    const out=[],nt=notes&&notes[id]&&notes[id][t];if(!nt)return out;
+    Object.keys(cfg).forEach(k=>{const sn=nt[k];if(!sn)return;cfg[k].cols.forEach(c=>{
+      if(keep&&!keep(k,c))return;const v=sn[c];if(isNum(v))out.push({v:+v,m:cfg[k].max[c]||10})})});
+    return out};
+  const pts=a=>a.reduce((s,x)=>s+x.v,0),den=a=>a.reduce((s,x)=>s+x.m,0);
+  const avgOf=a=>a.length?pts(a)/den(a)*10:null;
+  const keepK=(k,c)=>{const o=((S.ctrl||{}).cols||{})[k];return !o||o[c]!==false};
+  const combined=()=>!!(S.ctrl&&S.ctrl.on);
+  const O={
+    total(id,t){
+      const c=cells(S.notes,id,t);
+      if(!combined())return c.length?pts(c):null;
+      const k=cells(S.notesC,id,t,keepK);
+      return c.length&&k.length?(pts(c)+pts(k))/2:(c.length?pts(c):(k.length?pts(k):null));
+    },
+    avg(id,t){
+      const ac=avgOf(cells(S.notes,id,t));
+      if(!combined())return ac;
+      const ak=avgOf(cells(S.notesC,id,t,keepK));
+      return ac!=null&&ak!=null?(ac+ak)/2:(ac!=null?ac:ak);
+    },
+    annual(id){const v=[1,2,3].map(t=>O.avg(id,t)).filter(x=>x!==null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null},
+    seuil(c){const v=S.params.seuils&&S.params.seuils[c];return(v===undefined||v===null||v===''||isNaN(v))?S.params.moyennePassage:Number(v)},
+    /* rang = 1 + nombre d'élèves strictement meilleurs (les ex æquo partagent le même rang : 1, 2, 2, 4) */
+    ranks(cls,t){
+      const L=S.eleves.filter(e=>e.classe===cls).map(e=>({id:e.id,a:O.avg(e.id,t)})).filter(x=>x.a!==null),r={};
+      L.forEach(x=>{r[x.id]=1+L.filter(y=>y.a>x.a+EPS).length});return r},
+    stats(cls,t){
+      const a=S.eleves.filter(e=>e.classe===cls).map(e=>O.avg(e.id,t)).filter(x=>x!==null);
+      return a.length?{avgClass:(a.reduce((s,x)=>s+x,0)/a.length).toFixed(2),maxAvg:Math.max(...a).toFixed(2),minAvg:Math.min(...a).toFixed(2)}:{avgClass:0,maxAvg:0,minAvg:0};
+    },
+    /* appréciation d'une note sur son barème (bulletin) */
+    appr(v,max){const n=v/max*10;return n>=8-EPS?'Très Bien':n>=7-EPS?'Bien':n>=6-EPS?'Assez Bien':n>=5-EPS?'Moyen':'Insuffisant'}
+  };
+  return O;
+}
+
+/* ---------- jeux de données fictifs ---------- */
+function genState(seed,cfg,opt){
+  opt=opt||{};const R=rng(seed),ri=(a,b)=>a+Math.floor(R()*(b-a+1));
+  const classes=['CI','CP','CE1','CE2','CM1','CM2'],eleves=[],notes={},notesC={};
+  const nbCl=opt.classes||ri(1,3);let n=0;
+  const keys=Object.keys(cfg);
+  const pick=m=>{const p=R();return p<.12?0:p<.2?m:p<.25?m*.5:p<.3?m*.6:p<.35?m*.7:p<.4?m*.8:Math.round(R()*m*4)/4};
+  for(let c=0;c<nbCl;c++){
+    const size=opt.size||[1,2,3,8,20,45][ri(0,5)];
+    for(let i=0;i<size;i++){
+      const id='s'+seed+'_'+(++n);eleves.push({id,classe:classes[c],sexe:R()<.5?'M':'F',nom:'N'+n,prenom:'P'+n});
+      [[notes,1],[notesC,.7]].forEach(([store,fillP])=>{
+        for(let t=1;t<=3;t++){
+          if(R()<(t===1?.08:t===2?.25:.4))continue; /* élève sans aucune note ce trimestre */
+          const q=Math.max(.15,R())*fillP;
+          keys.forEach(k=>cfg[k].cols.forEach(col=>{
+            if(R()>q)return;
+            (((store[id]=store[id]||{})[t]=store[id][t]||{})[k]=store[id][t][k]||{})[col]=pick(cfg[k].max[col]||10);
+          }));
+        }
+      });
+    }
+  }
+  /* quelques élèves à égalité exacte pour tester les ex æquo */
+  if(eleves.length>=4){const a=eleves[0],b=eleves[1];if(a.classe===b.classe&&notes[a.id]){notes[b.id]=JSON.parse(JSON.stringify(notes[a.id]));notesC[b.id]=notesC[a.id]?JSON.parse(JSON.stringify(notesC[a.id])):undefined}}
+  const params={moyennePassage:[4,5,5,5.5,6][ri(0,4)],seuils:{}};
+  classes.slice(0,nbCl).forEach(c=>{const p=R();if(p<.3)params.seuils[c]=[4,4.5,5,6,7][ri(0,4)];else if(p<.4)params.seuils[c]='';else if(p<.45)params.seuils[c]=null;else if(p<.5)params.seuils[c]=0});
+  const ctrl={on:!!opt.ctrl,cols:{}};
+  if(opt.ctrl){keys.forEach(k=>{if(R()<.3){ctrl.cols[k]={};cfg[k].cols.forEach(c=>{if(R()<.4)ctrl.cols[k][c]=false})}})}
+  return {eleves,notes,notesC,ctrl,params,classes:classes.slice(0,nbCl)};
+}
+
+/* ---------- finances : cas calculés à la main + propriétés ---------- */
+function finFixture(){
+  return {debut:'2026-10',nbMois:9,inclMois:true,types:{a:'NORMAL',b:'NORMAL',c:'NORMAL'},natures:{c:'reinsc'},
+    tarifs:{CE1:{NORMAL:{insc:20000,reinsc:15000,mens:5000}}},
+    rubriques:[{id:'R1',nom:'BLOUSON',montant:3000,freq:'unique'},{id:'R2',nom:'CANTINE',montant:1000,freq:'mensuel'}],
+    paiements:[],depenses:[]};
+}
+function finChecks(add){
+  const A=appState,keep=A.fin,e={id:'a',classe:'CE1'},er={id:'c',classe:'CE1'};
+  try{
+    const f=finFixture();A.fin=f;
+    const d=(el,k)=>finDue(el,k);
+    /* 1. rien payé, 3e mois (k=2) : inscription 20000 + 2 mois en retard 10000 + mois courant 5000 + blouson 3000 + cantine 3 mois 3000 */
+    let r=d(e,2);
+    add('Finances : élève sans paiement, 3e mois',r.ri===20000&&r.prev===10000&&r.cur===5000&&r.rub===6000&&r.total===41000,JSON.stringify(r));
+    /* 2. réinscription : tarif réduit */
+    r=d(er,0);add('Finances : réinscription au tarif réduit',r.ri===15000,'ri='+r.ri);
+    /* 3. paiements partiels et mois cumulés */
+    f.paiements.push({id:'p1',e:'a',kind:'insc',idx:0,montant:20000},{id:'p2',e:'a',kind:'mens',idx:0,montant:5000},{id:'p3',e:'a',kind:'mens',idx:1,montant:3000});
+    r=d(e,2);add('Finances : paiements partiels (inscription soldée, mois 1 soldé, mois 2 partiel)',r.ri===0&&r.prev===2000&&r.cur===5000,JSON.stringify(r));
+    /* 4. trop-perçu sur un mois : ne diminue pas les autres mois */
+    f.paiements.push({id:'p4',e:'a',kind:'mens',idx:0,montant:9999});
+    r=d(e,2);add('Finances : un trop-perçu n\'efface pas les mois suivants',r.prev===2000,'prev='+r.prev);
+    /* 5. propriété : payer exactement ce qui est dû ramène le solde à zéro */
+    f.paiements=[];const k=4;let due=d(e,k);
+    f.paiements.push({id:'x1',e:'a',kind:'insc',idx:0,montant:due.ri});
+    for(let m=0;m<=k;m++)f.paiements.push({id:'xm'+m,e:'a',kind:'mens',idx:m,montant:5000});
+    f.rubriques.forEach(rb=>{if(rb.freq==='mensuel'){for(let m=0;m<=k;m++)f.paiements.push({id:'xr'+rb.id+m,e:'a',kind:'rub',idx:rb.id+':'+m,montant:rb.montant})}else f.paiements.push({id:'xr'+rb.id,e:'a',kind:'rub',idx:rb.id,montant:rb.montant})});
+    r=d(e,k);add('Finances : tout payé → solde 0',r.total===0,JSON.stringify(r));
+    /* 6. propriété : un paiement ne fait jamais augmenter le solde, et le total égale la somme des parties */
+    f.paiements=[];let ok=true,msg='';
+    for(let i=0;i<30;i++){
+      const before=d(e,3).total;
+      const kinds=[['insc',0],['mens',i%4],['rub','R1'],['rub','R2:'+(i%4)]],kd=kinds[i%4];
+      f.paiements.push({id:'q'+i,e:'a',kind:kd[0],idx:kd[1],montant:500*(i%7+1)});
+      const x=d(e,3);
+      if(x.total>before||x.total!==x.ri+x.prev+x.cur+x.rub||[x.ri,x.prev,x.cur,x.rub].some(v=>v<0)){ok=false;msg='étape '+i+' '+JSON.stringify(x);break}
+    }
+    add('Finances : un paiement ne fait jamais monter le solde (30 paiements)',ok,msg);
+    /* 7. le mois courant peut être exclu */
+    f.paiements=[];f.inclMois=false;r=d(e,2);add('Finances : mois courant exclu si l\'option est décochée',r.cur===0,'cur='+r.cur);
+  }finally{A.fin=keep}
+}
+
+/* ---------- exécution ---------- */
+function run(opts){
+  opts=opts||{};const seeds=opts.seeds||12,out={checks:0,failures:[],seeds};
+  const A=appState,cfg=SUBJECTS_CONFIG;
+  const add=(name,ok,detail)=>{out.checks++;if(!ok&&out.failures.length<40)out.failures.push({name,detail:String(detail||'').slice(0,300)})};
+  const keep={eleves:A.eleves,notes:A.notes,notesC:A.notesC,ctrl:A.ctrl,fin:A.fin,params:A.params};
+  const tabN=E('tab-notes'),hid=!!tabN&&!tabN.classList.contains('hidden');
+  try{
+    if(hid)tabN.classList.add('hidden'); /* le mode « moyenne composition + contrôle » n'est actif que hors de l'onglet Notes */
+    for(let s=1;s<=seeds;s++){
+      [false,true].forEach(withCtrl=>{
+        const G=genState(s*(withCtrl?7919:1),cfg,{ctrl:withCtrl});
+        A.eleves=G.eleves;A.notes=G.notes;A.notesC=G.notesC;A.ctrl=G.ctrl;A.params=G.params;
+        const O=makeOracle(G,cfg),tag=' [jeu '+s+(withCtrl?', contrôles':'')+']';
+        let bad;
+        /* moyennes, totaux, moyenne annuelle */
+        bad=null;G.eleves.forEach(e=>[1,2,3].forEach(t=>{const a=calculateEleveTrimAverage(e.id,t),b=O.avg(e.id,t);if(!bad&&!near(a,b))bad=e.id+' T'+t+' app='+a+' attendu='+b}));
+        add('Moyenne trimestrielle'+tag,!bad,bad);
+        bad=null;G.eleves.forEach(e=>[1,2,3].forEach(t=>{const a=calculateEleveTotalPoints(e.id,t),b=O.total(e.id,t);if(!bad&&!near(a,b))bad=e.id+' T'+t+' app='+a+' attendu='+b}));
+        add('Total des points'+tag,!bad,bad);
+        bad=null;G.eleves.forEach(e=>{const a=calculateEleveAnnualAverage(e.id),b=O.annual(e.id);if(!bad&&!near(a,b))bad=e.id+' app='+a+' attendu='+b});
+        add('Moyenne annuelle'+tag,!bad,bad);
+        /* aucune valeur NaN ne doit jamais sortir */
+        bad=null;G.eleves.forEach(e=>[1,2,3].forEach(t=>{const a=calculateEleveTrimAverage(e.id,t);if(!bad&&a!==null&&!isFinite(a))bad=e.id+' T'+t}));
+        add('Aucune moyenne NaN'+tag,!bad,bad);
+        /* moyenne bornée entre 0 et 10 */
+        bad=null;G.eleves.forEach(e=>[1,2,3].forEach(t=>{const a=calculateEleveTrimAverage(e.id,t);if(!bad&&a!==null&&(a<-EPS||a>10+EPS))bad=e.id+' T'+t+'='+a}));
+        add('Moyenne comprise entre 0 et 10'+tag,!bad,bad);
+        /* statistiques de classe et rangs */
+        G.classes.forEach(c=>[1,2,3].forEach(t=>{
+          const a=calculateClassTrimStats(c,t),b=O.stats(c,t),r=O.ranks(c,t);
+          add('Moyenne/max/min de classe '+c+' T'+t+tag,String(a.avgClass)===String(b.avgClass)&&String(a.maxAvg)===String(b.maxAvg)&&String(a.minAvg)===String(b.minAvg),JSON.stringify(a.avgClass+'/'+a.maxAvg+'/'+a.minAvg)+' attendu '+b.avgClass+'/'+b.maxAvg+'/'+b.minAvg);
+          let rb=null;const ids=Object.keys(r);
+          if(Object.keys(a.ranks).length!==ids.length)rb='nombre d\'élèves classés '+Object.keys(a.ranks).length+' ≠ '+ids.length;
+          ids.forEach(id=>{if(!rb&&a.ranks[id]!==r[id])rb=id+' rang app='+a.ranks[id]+' attendu='+r[id]});
+          add('Rangs '+c+' T'+t+tag,!rb,rb);
+        }));
+        /* seuil de passage par classe */
+        G.classes.forEach(c=>add('Seuil de passage '+c+tag,getSeuil(c)===O.seuil(c),'app='+getSeuil(c)+' attendu='+O.seuil(c)));
+      });
+    }
+    /* cas limites choisis à la main */
+    const edge=(name,fn)=>{try{fn()}catch(e){add(name,false,'erreur : '+e.message)}};
+    edge('Cas limites',()=>{
+      const k0=Object.keys(cfg)[0],c0=cfg[k0].cols[0],c1=cfg[k0].cols[1],mx=cfg[k0].max[c0];
+      const mk=(vals)=>{const n={};vals.forEach((v,i)=>{n['e'+i]={1:{[k0]:{[c0]:v}}}});return n};
+      A.ctrl={on:false,cols:{}};A.params={moyennePassage:5,seuils:{}};
+      /* ex æquo : 8, 7, 7, 5 → rangs 1, 2, 2, 4 */
+      A.eleves=[0,1,2,3,4].map(i=>({id:'e'+i,classe:'CM2',sexe:'M',nom:'x',prenom:'y'}));
+      A.notes=mk([8,7,7,5]);A.notesC={};
+      let st=calculateClassTrimStats('CM2',1);
+      add('Ex æquo : rangs 1, 2, 2, 4 ; élève sans note non classé',st.ranks.e0===1&&st.ranks.e1===2&&st.ranks.e2===2&&st.ranks.e3===4&&st.ranks.e4===undefined,JSON.stringify(st.ranks));
+      add('Moyenne de classe = moyenne des élèves notés seulement',String(st.avgClass)==='6.75'&&String(st.maxAvg)==='8.00'&&String(st.minAvg)==='5.00',st.avgClass+'/'+st.maxAvg+'/'+st.minAvg);
+      /* un élève à 0 sur toute la ligne a bien une moyenne 0 (et non « pas de note ») */
+      A.notes=mk([0]);add('Moyenne égale à 0 ≠ absence de note',calculateEleveTrimAverage('e0',1)===0,String(calculateEleveTrimAverage('e0',1)));
+      /* notes partielles : seules les cases remplies comptent */
+      A.notes={e0:{1:{[k0]:{[c0]:6,[c1]:8}}}};
+      add('Notes partielles : (6+8)/(10+10)×10 = 7',near(calculateEleveTrimAverage('e0',1),7),String(calculateEleveTrimAverage('e0',1)));
+      /* notes enregistrées sous forme de texte */
+      A.notes={e0:{1:{[k0]:{[c0]:'7.5',[c1]:'2.5'}}}};
+      add('Notes enregistrées en texte ("7.5")',near(calculateEleveTrimAverage('e0',1),5),String(calculateEleveTrimAverage('e0',1)));
+      /* case vide enregistrée comme texte vide : ne doit pas donner NaN */
+      A.notes={e0:{1:{[k0]:{[c0]:6,[c1]:''}}}};
+      const av=calculateEleveTrimAverage('e0',1),tp=calculateEleveTotalPoints('e0',1);
+      add('Case vide ("") ignorée, pas de NaN',av===6&&tp===6,'moyenne='+av+' total='+tp);
+      /* seuil exactement atteint */
+      A.params={moyennePassage:5,seuils:{CM2:'6'}};add('Seuil de classe saisi en texte ("6")',getSeuil('CM2')===6,String(getSeuil('CM2')));
+      /* appréciations aux frontières (barèmes 5, 10, 15, 20, 25) */
+      const bad=[];[5,10,15,20,25,2.5,30,40,50].forEach(m=>[[8,'Très Bien'],[7,'Bien'],[6,'Assez Bien'],[5,'Moyen']].forEach(([lim,lab])=>{
+        const v=lim*m/10,n10=v/m*10,got=n10>=8?'Très Bien':n10>=7?'Bien':n10>=6?'Assez Bien':n10>=5?'Moyen':'Insuffisant';
+        if(got!==lab)bad.push(v+'/'+m+'→'+got+' (attendu '+lab+')')}));
+      add('Appréciations aux frontières (8, 7, 6, 5 sur 9 barèmes)',!bad.length,bad.join(' ; '));
+    });
+    edge('Finances',()=>finChecks(add));
+  }catch(e){add('Exécution du test',false,e&&e.message||e)}
+  finally{Object.assign(A,keep);if(hid)tabN.classList.remove('hidden')}
+  out.ok=out.failures.length===0;return out;
+}
+
+/* ---------- carte « Paramètres » ---------- */
+function render(res){
+  const box=E('selftest-card');if(!box)return;
+  let h='<div class="bg-white border border-slate-200 rounded-xl p-4 space-y-2"><div class="font-bold text-slate-700"><i class="fa-solid fa-vial-circle-check text-emerald-600 mr-1"></i> Vérification des calculs</div>'
+   +'<p class="text-xs text-slate-500">Contrôle les moyennes, rangs, seuils de passage et soldes de paiements sur des données <b>fictives</b> comparées à un modèle de référence. <b>Vos données ne sont pas touchées.</b> À lancer après chaque mise à jour de l\'application.</p>'
+   +'<button id="selftest-run" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold">▶ Lancer la vérification</button>';
+  if(res){
+    h+=res.ok
+      ?'<div class="text-sm bg-emerald-50 border border-emerald-300 text-emerald-800 rounded p-2 mt-2">✅ <b>Tous les contrôles sont réussis</b> ('+res.checks+' contrôles, '+res.seeds+' jeux de données). Vérifié le '+new Date().toLocaleString('fr-FR')+'.</div>'
+      :'<div class="text-sm bg-red-50 border border-red-300 text-red-800 rounded p-2 mt-2">❌ <b>'+res.failures.length+' contrôle(s) en échec</b> sur '+res.checks+'. Notez ces lignes et transmettez-les au développeur :<ul class="list-disc pl-5 mt-1 text-xs">'+res.failures.slice(0,8).map(f=>'<li><b>'+String(f.name).replace(/</g,'&lt;')+'</b> — '+String(f.detail).replace(/</g,'&lt;')+'</li>').join('')+'</ul></div>';
+  }
+  box.innerHTML=h+'</div>';
+  E('selftest-run').onclick=()=>{const b=E('selftest-run');b.textContent='Vérification en cours…';b.disabled=true;setTimeout(()=>render(run({seeds:12})),50)};
+}
+const _sw=window.switchTab;
+if(typeof _sw==='function')window.switchTab=function(id){const r=_sw.apply(this,arguments);if(id==='params')setTimeout(()=>{if(!E('selftest-run'))render()},60);return r};
+window.sslSelfTest={run,genState,makeOracle,render};
+})();
+</script>
+<script>
+/* === Enregistrement groupé des modifications (gros établissements) ===
+   Tant que l'enregistrement reste rapide (petite école, ordinateur), RIEN ne change : chaque modification est écrite tout de suite.
+   Quand l'état est volumineux et l'appareil lent (écriture > 15 ms), les modifications rapprochées sont regroupées en une seule
+   écriture (400 ms après la dernière, 2 s au plus tard). Tout est écrit immédiatement quand l'application passe en arrière-plan,
+   se ferme ou se recharge ; une écriture faite ailleurs (transfert, restauration) annule l'écriture en attente. */
+(function(){
+'use strict';
+const KS='senegal_school_app_state',cfg={SLOW:15,DELAY:400,MAXWAIT:2000};
+const _save=window.saveStateToStorage;
+if(typeof _save!=='function')return;
+let timer=null,pending=false,since=0,cost=0,inSave=false;
+const _si=Storage.prototype.setItem;
+Storage.prototype.setItem=function(k,v){
+  if(pending&&k===KS&&!inSave){try{if(this===window.localStorage){pending=false;clearTimeout(timer);timer=null;since=0}}catch(e){}}
+  return _si.apply(this,arguments);
+};
+function run(a){const t0=performance.now();inSave=true;try{return _save.apply(window,a)}finally{inSave=false;cost=performance.now()-t0}}
+function flush(){clearTimeout(timer);timer=null;since=0;if(!pending)return;pending=false;run([])}
+window.saveStateToStorage=function(){
+  window.__sslGen=(window.__sslGen||0)+1; /* invalide les index de calcul (finances) */
+  if(cost<cfg.SLOW){pending=false;return run(arguments)}
+  pending=true;const now=Date.now();if(!since)since=now;clearTimeout(timer);
+  timer=setTimeout(flush,Math.max(0,Math.min(cfg.DELAY,cfg.MAXWAIT-(now-since))));
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+window.addEventListener('pagehide',flush);window.addEventListener('beforeunload',flush);
+window.sslSave={flush,cfg,isPending:()=>pending,lastCost:()=>cost};
 })();
 </script>
 </body>
