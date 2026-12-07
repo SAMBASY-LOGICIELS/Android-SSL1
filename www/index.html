@@ -8383,33 +8383,151 @@ window.sslSelfTest={run,genState,makeOracle,render};
 })();
 </script>
 <script>
-/* === Enregistrement groupé des modifications (gros établissements) ===
-   Tant que l'enregistrement reste rapide (petite école, ordinateur), RIEN ne change : chaque modification est écrite tout de suite.
-   Quand l'état est volumineux et l'appareil lent (écriture > 15 ms), les modifications rapprochées sont regroupées en une seule
-   écriture (400 ms après la dernière, 2 s au plus tard). Tout est écrit immédiatement quand l'application passe en arrière-plan,
-   se ferme ou se recharge ; une écriture faite ailleurs (transfert, restauration) annule l'écriture en attente. */
+/* Chaque enregistrement reste IMMÉDIAT (aucune écriture différée : une écriture faite pendant la fermeture d'une page peut être perdue).
+   On note seulement qu'une sauvegarde a eu lieu, pour renouveler l'index de calcul des paiements (finances). */
 (function(){
 'use strict';
-const KS='senegal_school_app_state',cfg={SLOW:15,DELAY:400,MAXWAIT:2000};
-const _save=window.saveStateToStorage;
-if(typeof _save!=='function')return;
-let timer=null,pending=false,since=0,cost=0,inSave=false;
-const _si=Storage.prototype.setItem;
-Storage.prototype.setItem=function(k,v){
-  if(pending&&k===KS&&!inSave){try{if(this===window.localStorage){pending=false;clearTimeout(timer);timer=null;since=0}}catch(e){}}
-  return _si.apply(this,arguments);
-};
-function run(a){const t0=performance.now();inSave=true;try{return _save.apply(window,a)}finally{inSave=false;cost=performance.now()-t0}}
-function flush(){clearTimeout(timer);timer=null;since=0;if(!pending)return;pending=false;run([])}
-window.saveStateToStorage=function(){
-  window.__sslGen=(window.__sslGen||0)+1; /* invalide les index de calcul (finances) */
-  if(cost<cfg.SLOW){pending=false;return run(arguments)}
-  pending=true;const now=Date.now();if(!since)since=now;clearTimeout(timer);
-  timer=setTimeout(flush,Math.max(0,Math.min(cfg.DELAY,cfg.MAXWAIT-(now-since))));
-};
-document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
-window.addEventListener('pagehide',flush);window.addEventListener('beforeunload',flush);
-window.sslSave={flush,cfg,isPending:()=>pending,lastCost:()=>cost};
+const _s=window.saveStateToStorage;
+if(typeof _s!=='function')return;
+window.saveStateToStorage=function(){window.__sslGen=(window.__sslGen||0)+1;return _s.apply(this,arguments)};
+})();
+</script>
+<script>
+/* === Ergonomie : saisie rapide des notes + recherche globale === */
+(function(){
+'use strict';
+const E=id=>document.getElementById(id);
+const H=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+
+/* ---------- style ---------- */
+const st=document.createElement('style');st.id='ergo-css';
+st.textContent=`
+#notes-container tbody tr:focus-within>td:first-child{background:#d1fae5!important;box-shadow:inset 4px 0 0 #059669}
+#notes-container input:focus{background:#f0fdf4;outline:2px solid #059669;outline-offset:0}
+.ergo-flash{animation:ergoFlash 1.6s ease-out}
+@keyframes ergoFlash{0%,60%{background:#fde68a}100%{background:transparent}}
+#gs-ov{position:fixed;inset:0;z-index:9990;background:rgba(15,23,42,.62);display:flex;align-items:flex-start;justify-content:center;padding:max(10px,env(safe-area-inset-top)) 10px 10px}
+#gs-box{background:#fff;width:100%;max-width:680px;border-radius:14px;box-shadow:0 20px 50px #0006;display:flex;flex-direction:column;max-height:calc(100vh - 24px);overflow:hidden}
+#gs-in{width:100%;border:0;border-bottom:1px solid #e2e8f0;padding:14px 16px;font-size:16px;outline:none}
+#gs-res{overflow:auto;padding:6px}
+.gs-row{border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin:4px 0;background:#fff}
+.gs-row:hover,.gs-row.gs-sel{background:#f0fdf4;border-color:#34d399}
+.gs-nm{font-weight:700;color:#0f172a;cursor:pointer}
+.gs-sub{font-size:12px;color:#64748b}
+.gs-act{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.gs-act button{font-size:12px;font-weight:600;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:4px 10px;color:#0f172a}
+.gs-act button:hover{background:#0f172a;color:#fff}
+#gs-ft{font-size:11px;color:#64748b;padding:6px 12px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+@media print{#gs-ov,#gs-btn,#notes-tip{display:none!important}}
+`;
+document.head.appendChild(st);
+
+/* ---------- 1. saisie rapide des notes ---------- */
+const inGrid=t=>t&&t.tagName==='INPUT'&&t.closest&&t.closest('#notes-container');
+document.addEventListener('keydown',e=>{
+  const t=e.target;
+  if(!inGrid(t)||e.isComposing)return;
+  if(e.key!=='Enter'&&e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
+  const tr=t.closest('tr'),rows=[...tr.parentElement.children].filter(r=>r.querySelector('input'));
+  const ci=[...tr.querySelectorAll('input')].indexOf(t),ri=rows.indexOf(tr);
+  const up=e.key==='ArrowUp'||(e.key==='Enter'&&e.shiftKey);
+  let nr=ri+(up?-1:1),nc=ci;
+  /* bas de colonne → haut de la colonne suivante ; haut de colonne → bas de la précédente */
+  if(nr>=rows.length){nr=0;nc=ci+1}else if(nr<0){nr=rows.length-1;nc=ci-1}
+  const nx=rows[nr]&&rows[nr].querySelectorAll('input')[nc];
+  if(e.key==='Enter'&&!nx){t.blur();e.preventDefault();return}  /* dernière case : on valide simplement */
+  if(!nx)return;
+  e.preventDefault();      /* évite aussi que ↑ ↓ ne modifient la note par pas de 0,25 */
+  nx.focus();
+});
+document.addEventListener('focusin',e=>{const t=e.target;if(inGrid(t)){try{t.select()}catch(x){}setTimeout(()=>{try{if(document.activeElement===t)t.select()}catch(x){}},0);t.scrollIntoView&&t.scrollIntoView({block:'nearest',inline:'nearest'})}});
+function prep(){
+  const c=E('notes-container');if(!c)return;
+  c.querySelectorAll('input[type=number]:not([data-ergo])').forEach(i=>{i.setAttribute('data-ergo','1');i.setAttribute('inputmode','decimal');i.setAttribute('enterkeyhint','next');i.setAttribute('autocomplete','off')});
+  if(!E('notes-tip')&&c.querySelector('input'))c.insertAdjacentHTML('beforebegin','<p id="notes-tip" class="no-print" style="font-size:11px;color:#64748b;margin:0 0 4px">⌨️ <b>Saisie rapide</b> : <b>Entrée</b> ou <b>↓</b> = élève suivant · <b>Maj+Entrée</b> ou <b>↑</b> = élève précédent · en bas de colonne, on passe à la colonne suivante.</p>');
+  if(E('notes-tip')&&!c.querySelector('input'))E('notes-tip').remove();
+}
+(function(){const c=E('notes-container');if(!c)return;new MutationObserver(prep).observe(c,{childList:true});prep()})();
+
+/* ---------- 2. recherche globale ---------- */
+const eById=id=>appState.eleves.find(x=>x.id===id);
+function search(q){
+  const toks=norm(q).split(/\s+/).filter(Boolean);if(!toks.length)return[];
+  const out=[];
+  const score=(nm,toks)=>toks.reduce((s,t)=>s+(nm.startsWith(t)?4:nm.split(' ').some(w=>w.startsWith(t))?3:2),0);
+  appState.eleves.forEach(e=>{
+    const hay=norm([e.nom,e.prenom,e.matricule,e.classe,e.pere,e.mere,e.tel].join(' '));
+    if(!toks.every(t=>hay.includes(t)))return;
+    const nm=norm(e.nom+' '+e.prenom),pn=norm(e.prenom+' '+e.nom);
+    out.push({k:'e',sc:Math.max(score(nm,toks),score(pn,toks)),x:e,label:(e.nom||'')+' '+(e.prenom||'')});
+  });
+  (appState.enseignants||[]).forEach(t=>{
+    const hay=norm([t.nom,t.prenom,t.matricule,t.tel,t.grade].join(' '));
+    if(!toks.every(w=>hay.includes(w)))return;
+    out.push({k:'t',sc:score(norm(t.nom+' '+t.prenom),toks)-1,x:t,label:(t.nom||'')+' '+(t.prenom||'')});
+  });
+  out.sort((a,b)=>b.sc-a.sc||a.label.localeCompare(b.label));
+  return out;
+}
+let sel=0,last=[];
+function close(){const o=E('gs-ov');if(o)o.remove()}
+function open(){
+  if(E('gs-ov'))return;
+  document.body.insertAdjacentHTML('beforeend','<div id="gs-ov" class="no-print" role="dialog" aria-label="Recherche"><div id="gs-box"><input id="gs-in" type="search" placeholder="Rechercher un élève ou un enseignant (nom, prénom, matricule, parent, téléphone)…" autocomplete="off" enterkeyhint="search"><div id="gs-res"></div><div id="gs-ft"><span>↑ ↓ pour choisir · Entrée = ouvrir la fiche · Échap = fermer</span><span id="gs-n"></span></div></div></div>');
+  const inp=E('gs-in');let tm=null;
+  inp.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(render,100)});
+  inp.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){close();return}
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(last.length){sel=(sel+(e.key==='ArrowDown'?1:-1)+last.length)%last.length;mark()}}
+    if(e.key==='Enter'){e.preventDefault();const r=last[sel];if(r)go(r,'fiche')}
+  });
+  E('gs-ov').addEventListener('mousedown',e=>{if(e.target.id==='gs-ov')close()});
+  E('gs-res').addEventListener('click',e=>{
+    const b=e.target.closest('[data-a]'),row=e.target.closest('.gs-row');if(!row)return;
+    const r=last[+row.dataset.i];if(r)go(r,b?b.dataset.a:'fiche');
+  });
+  render();setTimeout(()=>inp.focus(),30);
+}
+function mark(){const rs=E('gs-res').querySelectorAll('.gs-row');rs.forEach((r,i)=>r.classList.toggle('gs-sel',i===sel));const r=rs[sel];if(r&&r.scrollIntoView)r.scrollIntoView({block:'nearest'})}
+function render(){
+  const q=E('gs-in').value,res=E('gs-res');
+  last=search(q).slice(0,40);sel=0;
+  if(!q.trim()){res.innerHTML='<div class="gs-sub" style="padding:14px">Tapez au moins une lettre : le nom, le prénom, le matricule, le nom d\'un parent ou un numéro de téléphone.<br>Raccourci : <b>Ctrl + K</b> (ou <b>/</b>) depuis n\'importe quel écran.</div>';E('gs-n').textContent='';return}
+  E('gs-n').textContent=last.length?(last.length>=40?'40 premiers résultats':last.length+' résultat(s)'):'';
+  if(!last.length){res.innerHTML='<div class="gs-sub" style="padding:14px">Aucun résultat pour « '+H(q)+' ».</div>';return}
+  res.innerHTML=last.map((r,i)=>{
+    if(r.k==='e'){const e=r.x;return '<div class="gs-row'+(i===0?' gs-sel':'')+'" data-i="'+i+'"><div class="gs-nm">'+H(e.prenom)+' '+H(e.nom)+'</div><div class="gs-sub">Élève · '+H(e.classe)+' · '+H(e.matricule||'sans matricule')+(e.tel?' · '+H(e.tel):'')+'</div><div class="gs-act"><button data-a="fiche">Fiche</button><button data-a="notes">Notes</button><button data-a="bulletin">Bulletin</button><button data-a="paie">Paiements</button></div></div>'}
+    const t=r.x;return '<div class="gs-row'+(i===0?' gs-sel':'')+'" data-i="'+i+'"><div class="gs-nm">'+H(t.prenom)+' '+H(t.nom)+'</div><div class="gs-sub">Enseignant · '+H(t.grade||'')+(t.matricule?' · '+H(t.matricule):'')+(t.tel?' · '+H(t.tel):'')+'</div><div class="gs-act"><button data-a="fiche">Fiche</button></div></div>';
+  }).join('');
+}
+const setV=(id,v)=>{const el=E(id);if(el)el.value=v;return el};
+function go(r,a){
+  close();
+  try{
+    if(r.k==='t'){switchTab('enseignants');setTimeout(()=>openEnseignantModal(r.x.id),40);return}
+    const e=r.x;
+    if(a==='fiche'){switchTab('eleves');setTimeout(()=>openEleveModal(e.id),40)}
+    else if(a==='notes'){
+      switchTab('notes');setV('notes-filter-classe',e.classe);renderNotesTable();
+      setTimeout(()=>{const td=document.querySelector('#notes-container td[data-f="tot"][data-id="'+e.id+'"]'),tr=td&&td.closest('tr');
+        if(tr){tr.scrollIntoView({block:'center'});const c=tr.firstElementChild;c.classList.add('ergo-flash');const i=tr.querySelector('input');if(i)i.focus()}},60);
+    }
+    else if(a==='bulletin'){switchTab('bulletins');setV('bulletin-filter-classe',e.classe);onBulletinFilterChange();setV('bulletin-filter-eleve',e.id);renderBulletin()}
+    else if(a==='paie'){switchTab('finance');finShow('mens');setTimeout(()=>{const s=setV('fm-eleve',e.id);if(s&&s.value===e.id)finPrefill('fm')},40)}
+  }catch(x){console.error('Recherche : ouverture impossible',x)}
+}
+/* bouton dans l'en-tête + raccourcis */
+const btn=document.createElement('button');btn.id='gs-btn';btn.type='button';btn.title='Rechercher un élève (Ctrl+K)';btn.setAttribute('aria-label','Rechercher');
+btn.className='p-2 text-slate-300 hover:text-white focus:outline-none';btn.innerHTML='<i class="fa-solid fa-magnifying-glass text-lg"></i>';btn.onclick=open;
+const mm=E('mobile-menu-btn');if(mm&&mm.parentElement)mm.parentElement.insertBefore(btn,mm);else{const h=document.querySelector('header');if(h)h.appendChild(btn)}
+document.addEventListener('keydown',e=>{
+  const tag=(e.target&&e.target.tagName)||'';
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();open();return}
+  if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(tag)&&!(e.target&&e.target.isContentEditable)){e.preventDefault();open()}
+  if(e.key==='Escape')close();
+});
+window.sslSearch={search,open,close};
 })();
 </script>
 </body>
